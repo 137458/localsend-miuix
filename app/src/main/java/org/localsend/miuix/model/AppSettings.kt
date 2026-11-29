@@ -23,7 +23,7 @@ data class AppSettings(
     val autoCopyText: Boolean = false, // 接收纯文本后自动写入剪贴板
     val saveToHistory: Boolean = true, // 是否记录传输历史
     val autoFinish: Boolean = false,
-    val useHttps: Boolean = false,
+    val useHttps: Boolean = true,
     val deviceType: DeviceType = DeviceType.mobile,
     // 是否允许其他方通过 Download(Web Share) API 请求本机文件，announce 时置入 download 字段
     val download: Boolean = false,

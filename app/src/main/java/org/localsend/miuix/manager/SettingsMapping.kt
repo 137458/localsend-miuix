@@ -34,7 +34,7 @@ internal fun loadSettings(
         autoCopyText = prefs.getBoolean(PreferenceKeys.KEY_AUTO_COPY_TEXT, false),
         saveToHistory = prefs.getBoolean(PreferenceKeys.KEY_SAVE_TO_HISTORY, true),
         autoFinish = prefs.getBoolean(PreferenceKeys.KEY_AUTO_FINISH, false),
-        useHttps = prefs.getBoolean(PreferenceKeys.KEY_USE_HTTPS, false),
+        useHttps = prefs.getBoolean(PreferenceKeys.KEY_USE_HTTPS, true),
         deviceType =
             DeviceType.fromString(
                 prefs.getString(

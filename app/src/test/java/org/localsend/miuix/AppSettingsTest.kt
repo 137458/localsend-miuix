@@ -10,6 +10,7 @@ class AppSettingsTest {
     @Test
     fun testDefaultSettingsIncludeUpdateAndEffectFlags() {
         val settings = AppSettings()
+        assertTrue(settings.useHttps)
         assertTrue(settings.autoCheckUpdate)
         assertNull(settings.ignoredVersion)
         assertTrue(settings.isOs3Effect)

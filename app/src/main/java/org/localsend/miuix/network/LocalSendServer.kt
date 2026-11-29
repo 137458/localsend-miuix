@@ -269,9 +269,12 @@ class LocalSendServer(
                     if (getUseHttps()) startHttps(fallbackPort) else startHttp(fallbackPort)
                 } catch (retryEx: Exception) {
                     Log.e(TAG, "start server on fallback port $fallbackPort failed", retryEx)
+                    boundPort = 0
                 }
             }
-            startPendingSweep()
+            if (engine != null) {
+                startPendingSweep()
+            }
         } finally {
             synchronized(startLock) {
                 isStarting = false

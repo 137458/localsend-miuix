@@ -44,6 +44,26 @@ data class FavoriteDevice(
             download = download,
         )
 
+    /**
+     * 合并在线发现到的最新可达性与元数据：已记录的 `https` 不被更弱的 `http` 降级，
+     * 同时保留用户自定义的 [customAlias]。
+     */
+    fun mergedWith(device: Device): FavoriteDevice {
+        val keepHttps =
+            protocol.equals("https", ignoreCase = true) &&
+                !device.protocol.equals("https", ignoreCase = true)
+        return copy(
+            alias = device.alias.ifBlank { alias },
+            fingerprint = device.fingerprint.ifBlank { fingerprint },
+            ip = device.ip,
+            port = if (keepHttps) port else device.port,
+            protocol = if (keepHttps) protocol else device.protocol,
+            deviceModel = device.deviceModel ?: deviceModel,
+            deviceType = device.deviceType,
+            download = device.download,
+        )
+    }
+
     companion object {
         fun fromDevice(device: Device): FavoriteDevice =
             FavoriteDevice(
@@ -81,6 +101,7 @@ class FavoriteStore(
         return current.any { it.matches(device) }
     }
 
+    @Synchronized
     fun toggle(device: Device): List<FavoriteDevice> {
         val current = load()
         val index = current.indexOfFirst { it.matches(device) }
@@ -94,9 +115,27 @@ class FavoriteStore(
         return updated
     }
 
+    @Synchronized
     fun remove(device: Device): List<FavoriteDevice> {
         val current = load()
         val updated = current.filterNot { it.matches(device) }
+        persist(updated)
+        return updated
+    }
+
+    /**
+     * 将在线设备（如扫描升级为 `https`、或 IP/端口变化）同步到已收藏记录。
+     * 仅在条目存在且有实质变更时落盘并返回最新列表，未命中或无变化返回 `null`。
+     */
+    @Synchronized
+    fun syncFromDevice(device: Device): List<FavoriteDevice>? {
+        val current = load()
+        val index = current.indexOfFirst { it.matches(device) }
+        if (index < 0) return null
+        val existing = current[index]
+        val merged = existing.mergedWith(device)
+        if (merged == existing) return null
+        val updated = current.toMutableList().apply { set(index, merged) }
         persist(updated)
         return updated
     }

@@ -430,8 +430,19 @@ class LocalSendManager(
     }
 
     private fun upsertDevice(device: Device) {
-        synchronized(deviceDirectory) {
-            _nearbyDevices.value = deviceDirectory.upsert(device)
+        val mergedDevice =
+            synchronized(deviceDirectory) {
+                val updatedList = deviceDirectory.upsert(device)
+                _nearbyDevices.value = updatedList
+                updatedList.firstOrNull { it.matches(device) } ?: device
+            }
+        val existingFavorite = _favoriteDevices.value.firstOrNull { it.matches(mergedDevice) }
+        if (existingFavorite != null && existingFavorite.mergedWith(mergedDevice) != existingFavorite) {
+            scope.launch(Dispatchers.IO) {
+                favoriteStore.syncFromDevice(mergedDevice)?.let { updatedFavorites ->
+                    _favoriteDevices.value = updatedFavorites
+                }
+            }
         }
     }
 
@@ -463,16 +474,15 @@ class LocalSendManager(
 
     suspend fun resendHistoryItem(item: TransferHistoryItem): Int =
         withContext(Dispatchers.IO) {
+            val liveDevice = _nearbyDevices.value.firstOrNull { it.ip == item.deviceIp }
+            val favoriteDevice = _favoriteDevices.value.map { it.toDevice() }.firstOrNull { it.ip == item.deviceIp }
             val target =
-                (_nearbyDevices.value + _favoriteDevices.value.map { it.toDevice() })
-                    .firstOrNull { it.ip == item.deviceIp }
-                    ?: Device(
-                        alias = item.deviceAlias,
-                        fingerprint = "",
-                        port = org.localsend.miuix.core.NetworkConstants.DEFAULT_PORT,
-                        protocol = "https",
-                        ip = item.deviceIp,
-                    )
+                resolveResendTarget(
+                    item = item,
+                    liveDevice = liveDevice,
+                    favoriteDevice = favoriteDevice,
+                    probeDevice = { ip, port -> probeAndTrustDevice(ip = ip, port = port, timeoutMs = 2_000) },
+                )
             _targetResendDevice.value = target
 
             if (item.isTextMessage && !item.textContent.isNullOrEmpty()) {
@@ -770,6 +780,32 @@ class LocalSendManager(
         }
     }
 
+    /** 探查目标设备 `/info` 元数据；若返回 HTTPS 设备则将证书指纹加入信任集合。 */
+    private fun probeAndTrustDevice(
+        ip: String,
+        port: Int = NetworkConstants.DEFAULT_PORT,
+        timeoutMs: Int = 3_000,
+    ): Device? {
+        val probedDevice =
+            InfoProbe.probe(
+                targetIp = ip,
+                port = port,
+                json = json,
+                localFingerprint = "",
+                requireBodyFingerprintMatch = true,
+                connectTimeoutMs = timeoutMs,
+                readTimeoutMs = timeoutMs,
+                followRedirects = true,
+            )
+        if (probedDevice != null &&
+            probedDevice.protocol.equals("https", ignoreCase = true) &&
+            probedDevice.fingerprint.isNotBlank()
+        ) {
+            FingerprintTrust.trust(probedDevice.fingerprint)
+        }
+        return probedDevice
+    }
+
     /** 手动输入 IP 发起传输：先通过 /info 探查目标设备元数据，再发起上传。 */
     fun sendToIp(
         ip: String,
@@ -778,23 +814,7 @@ class LocalSendManager(
     ) {
         if (filesToSend.isEmpty()) return
         scope.launch(Dispatchers.IO) {
-            val probedDevice =
-                InfoProbe.probe(
-                    targetIp = ip,
-                    port = port,
-                    json = json,
-                    localFingerprint = "",
-                    requireBodyFingerprintMatch = true,
-                    connectTimeoutMs = 3_000,
-                    readTimeoutMs = 3_000,
-                    followRedirects = true,
-                )
-            if (probedDevice != null &&
-                probedDevice.protocol.equals("https", ignoreCase = true) &&
-                probedDevice.fingerprint.isNotBlank()
-            ) {
-                FingerprintTrust.trust(probedDevice.fingerprint)
-            }
+            val probedDevice = probeAndTrustDevice(ip = ip, port = port, timeoutMs = 3_000)
 
             val finalDevice =
                 probedDevice ?: Device(
@@ -1125,9 +1145,7 @@ class LocalSendManager(
         scope.launch(Dispatchers.IO) {
             TlsStore.regenerateKeyStore(context)
             if (_settings.value.useHttps) {
-                server.stop()
-                server.start()
-                discoveryService.sendAnnouncement()
+                restartServerAndSyncPort(notifyUser = false)
             }
             withContext(Dispatchers.Main) {
                 _sessionMessage.value = context.getString(R.string.msg_certificate_regenerated)
@@ -1257,4 +1275,27 @@ class LocalSendManager(
             }
         }
     }
+}
+
+/**
+ * 解析历史重发的目标设备：优先使用在线列表，其次实时 `/info` 探测（获取 HTTPS 协议与证书指纹），
+ * 探测失败再回退到已收藏记录或无指纹 HTTP 兜底（避免空指纹走 HTTPS 触发证书校验必败）。
+ */
+internal fun resolveResendTarget(
+    item: TransferHistoryItem,
+    liveDevice: Device?,
+    favoriteDevice: Device?,
+    probeDevice: (ip: String, port: Int) -> Device?,
+): Device {
+    if (liveDevice != null) return liveDevice
+    val probePort = favoriteDevice?.port ?: NetworkConstants.DEFAULT_PORT
+    return probeDevice(item.deviceIp, probePort)
+        ?: favoriteDevice
+        ?: Device(
+            alias = item.deviceAlias,
+            fingerprint = "",
+            port = NetworkConstants.DEFAULT_PORT,
+            protocol = "http",
+            ip = item.deviceIp,
+        )
 }

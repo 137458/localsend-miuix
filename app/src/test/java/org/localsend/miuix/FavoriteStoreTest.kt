@@ -2,6 +2,7 @@ package org.localsend.miuix
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -208,5 +209,47 @@ class FavoriteStoreTest {
         assertEquals("Model", favorite.deviceModel)
         assertEquals(DeviceType.desktop, favorite.deviceType)
         assertTrue(favorite.download)
+    }
+
+    @Test
+    fun testSyncFromDeviceUpgradesProtocolAndPreservesCustomAlias() {
+        favoriteStore.persist(
+            listOf(
+                FavoriteDevice(
+                    alias = "OldName",
+                    fingerprint = "fp-sync",
+                    ip = "192.168.1.10",
+                    port = 53317,
+                    protocol = "http",
+                    customAlias = "我的电脑",
+                ),
+            ),
+        )
+        val upgraded =
+            Device(
+                alias = "NewName",
+                fingerprint = "fp-sync",
+                ip = "192.168.1.20",
+                port = 53318,
+                protocol = "https",
+                deviceType = DeviceType.desktop,
+            )
+
+        val synced = favoriteStore.syncFromDevice(upgraded)
+        assertEquals(1, synced?.size)
+        assertEquals("https", synced!![0].protocol)
+        assertEquals("192.168.1.20", synced[0].ip)
+        assertEquals(53318, synced[0].port)
+        assertEquals("NewName", synced[0].alias)
+        assertEquals("我的电脑", synced[0].customAlias)
+
+        // 相同信息再次同步不触发重复落盘
+        assertNull(favoriteStore.syncFromDevice(upgraded))
+
+        // 弱 http 发现不得把已记录的 https 收藏降级
+        val weakerHttp = upgraded.copy(protocol = "http", port = 53317)
+        assertNull(favoriteStore.syncFromDevice(weakerHttp))
+        assertEquals("https", favoriteStore.load()[0].protocol)
+        assertEquals(53318, favoriteStore.load()[0].port)
     }
 }

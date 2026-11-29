@@ -102,6 +102,7 @@ class SettingsMappingTest {
     fun loadSettingsUsesSpecifiedDefaultsForNewKeys() {
         val settings = loadSettings(FakeSharedPreferences(), alias = "Alias", defaultDownloadPath = "/tmp")
         assertEquals("system", settings.language)
+        assertEquals(true, settings.useHttps)
         assertEquals(false, settings.quickSaveFromFavorites)
         assertEquals(false, settings.webShareAutoAccept)
         assertEquals(false, settings.autoFinish)
