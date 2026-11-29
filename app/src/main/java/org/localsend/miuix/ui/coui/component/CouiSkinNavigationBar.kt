@@ -59,12 +59,19 @@ internal fun CouiSkinNavigationBar(
     backdrop: CouiBackdrop,
     modifier: Modifier = Modifier,
 ) {
-    if (Build.VERSION.SDK_INT >= COUI_FLOATING_NAV_BAR_MIN_SDK) {
+    val renderer =
+        if (Build.VERSION.SDK_INT >= COUI_FLOATING_NAV_BAR_MIN_SDK) {
+            remember { runCatching { CouiFloatingRenderer() }.getOrNull() }
+        } else {
+            null
+        }
+    if (Build.VERSION.SDK_INT >= COUI_FLOATING_NAV_BAR_MIN_SDK && renderer != null) {
         CouiLibraryNavigationBar(
             items = items,
             selectedIndex = selectedIndex,
             onSelect = onSelect,
             backdrop = backdrop,
+            renderer = renderer,
             modifier = modifier,
         )
     } else {
@@ -85,9 +92,9 @@ private fun CouiLibraryNavigationBar(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     backdrop: CouiBackdrop,
+    renderer: CouiFloatingRenderer,
     modifier: Modifier = Modifier,
 ) {
-    val renderer = remember { CouiFloatingRenderer() }
     NavigationBar(
         modifier = modifier,
         backdrop = backdrop,

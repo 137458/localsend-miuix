@@ -1,11 +1,18 @@
 package org.localsend.miuix.ui.coui.dialog
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -13,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -47,6 +55,9 @@ import com.itos.coui.dialog.Dialog
 import com.itos.coui.effect.couiButtonFeedback
 import com.itos.coui.shape.CouiCapsuleShape
 import com.itos.coui.shape.CouiShape
+import com.itos.coui.sheet.BottomSheet
+import com.itos.coui.sheet.CouiSheetButton
+import com.itos.coui.sheet.CouiSheetDefaults
 import com.itos.coui.text.CouiTextKind
 import com.itos.coui.text.Text
 import com.itos.coui.text.rememberCouiTextStyle
@@ -84,6 +95,21 @@ internal fun rememberCouiDialogMaterial(): CouiDialogMaterial? {
     val hasBackdrop = LocalCouiWindowBackdropAvailable.current
     return if (CouiDialogDefaults.isMaterialSupported() && hasBackdrop) {
         CouiDialogDefaults.material(dark)
+    } else {
+        null
+    }
+}
+
+/**
+ * 底部面板玻璃材质：仅在 API 33+ 且窗口根已挂入 `ProvideCouiMenuBackdrop` 时启用，
+ * 避免未挂载宿主源时触发库前置检查异常。
+ */
+@Composable
+internal fun rememberCouiSheetMaterial(): CouiDialogMaterial? {
+    val dark = CouiTheme.isDark
+    val hasBackdrop = LocalCouiWindowBackdropAvailable.current
+    return if (CouiDialogDefaults.isMaterialSupported() && hasBackdrop) {
+        CouiSheetDefaults.material(dark)
     } else {
         null
     }
@@ -135,6 +161,45 @@ internal fun CouiContentDialog(
             content = content,
         )
     }
+}
+
+/**
+ * coUI 底部面板通用骨架：桥接 [show]/[onDismissRequest] 与库 [BottomSheet] 的 `MutableState<Boolean>`，
+ * 保持常驻组合以完整播放入退场动画，并统一居中标题、拖动条与 API 33+ 玻璃材质。
+ */
+@Composable
+internal fun CouiBottomSheet(
+    show: Boolean,
+    title: String,
+    onDismissRequest: () -> Unit,
+    leadingButton: CouiSheetButton? = null,
+    trailingButton: CouiSheetButton? = null,
+    sheetHeight: Dp? = null,
+    showDragHandle: Boolean = true,
+    nestedScrollEnabled: Boolean = false,
+    scrollableContent: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val visible = remember { mutableStateOf(show) }
+    visible.value = show
+    BottomSheet(
+        visible = visible,
+        onDismissRequest = onDismissRequest,
+        sheetHeight = sheetHeight,
+        material = rememberCouiSheetMaterial(),
+        showDragHandle = showDragHandle,
+        nestedScrollEnabled = nestedScrollEnabled,
+        scrollableContent = scrollableContent,
+        leadingButton = leadingButton,
+        titleContent = {
+            Text(
+                text = title,
+                kind = CouiTextKind.SheetTitle,
+            )
+        },
+        trailingButton = trailingButton,
+        content = content,
+    )
 }
 
 /** coUI 弹窗内分组卡片：在半透明或浅/深弹窗表面上以轻量容器底色区分层级。 */
@@ -410,6 +475,42 @@ internal fun CouiDialogProgressBar(
             modifier =
                 Modifier
                     .fillMaxWidth(clamped)
+                    .height(6.dp)
+                    .clip(CouiCapsuleShape)
+                    .background(scheme.accent),
+        )
+    }
+}
+
+/** coUI 风格的细长胶囊不定进度脉冲条（库无原生线性进度指示器时替代 Miuix LinearProgressIndicator）。 */
+@Composable
+internal fun CouiIndeterminateProgressBar(modifier: Modifier = Modifier) {
+    val transition = rememberInfiniteTransition(label = "coui_indeterminate_progress")
+    val fraction by transition.animateFloat(
+        initialValue = -0.35f,
+        targetValue = 1.0f,
+        animationSpec =
+            infiniteRepeatable(
+                animation = tween(durationMillis = 1000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+        label = "coui_indeterminate_progress_offset",
+    )
+    val scheme = CouiTheme.colorScheme
+    BoxWithConstraints(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(CouiCapsuleShape)
+                .background(scheme.onSurface.copy(alpha = if (CouiTheme.isDark) 0.12f else 0.08f)),
+    ) {
+        val barWidth = maxWidth * 0.35f
+        Box(
+            modifier =
+                Modifier
+                    .offset(x = maxWidth * fraction)
+                    .width(barWidth)
                     .height(6.dp)
                     .clip(CouiCapsuleShape)
                     .background(scheme.accent),

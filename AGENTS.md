@@ -7,7 +7,7 @@
 环境要求：
 
 - JDK 21（`jvmTarget = JVM_21`、`sourceCompatibility/targetCompatibility = 21`）
-- Android SDK Platform 37（`compileSdk = 37`、`targetSdk = 35`、`minSdk = 31`）
+- Android SDK Platform 37.2（`compileSdk = 37.2`、`targetSdk = 35`、`minSdk = 31`）
 - Gradle 9.6.1 + Android Gradle Plugin 9.2.1
 
 验证命令：
@@ -56,7 +56,7 @@
 
 ## coUI 能力与回退边界
 
-当前依赖 `io.github.itoseo:coui:0.0.1-alpha11`，模块 `minSdk = 31`，而库中若干原语要求 API 34。处理方式统一为“`SDK_INT` 分派 + 同文件内低版本平替”，不允许为了用库而抬高 `minSdk`。
+当前依赖 `com.github.itoseo.coui-kit:coui:0.0.1-alpha19`，模块 `minSdk = 31`，而库中若干原语要求 API 34。处理方式统一为“`SDK_INT` 分派 + 同文件内低版本平替”，不允许为了用库而抬高 `minSdk`。
 
 - TopAppBar 按钮组（`CouiCommonComponents.kt`，`COUI_TOP_BAR_BUTTON_MIN_SDK = 34`）：API 34 及以上用 `TopAppBarButtonGroup` / `TopAppBarButton`，低版本回退 `CouiIconAction` 与紧凑 `Row`。
 - 悬浮导航栏（`CouiSkinNavigationBar.kt`，`COUI_FLOATING_NAV_BAR_MIN_SDK = 34`）：API 34 及以上用库 `NavigationBar`，低版本用同文件的 `CouiPlainNavigationBar`。

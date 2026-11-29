@@ -12,12 +12,6 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.util.LruCache
 import android.widget.Toast
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -26,14 +20,12 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -64,6 +56,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -78,8 +71,9 @@ import com.itos.coui.dialog.CouiDialogAction
 import com.itos.coui.dialog.CouiDialogActionStyle
 import com.itos.coui.effect.couiButtonFeedback
 import com.itos.coui.layout.Divider
-import com.itos.coui.shape.CouiCapsuleShape
+import com.itos.coui.layout.Group
 import com.itos.coui.shape.CouiShape
+import com.itos.coui.sheet.CouiSheetButton
 import com.itos.coui.text.CouiTextKind
 import com.itos.coui.text.Text
 import com.itos.coui.text.rememberCouiTextStyle
@@ -126,7 +120,7 @@ import top.yukonga.miuix.kmp.icon.extended.Forward
 import top.yukonga.miuix.kmp.icon.extended.Play
 import java.io.File
 
-/** coUI 添加内容弹窗（替代 WindowBottomSheet）。 */
+/** coUI 添加内容底部面板（使用库 `BottomSheet`）。 */
 @Composable
 internal fun CouiAddContentDialog(
     show: Boolean,
@@ -138,17 +132,17 @@ internal fun CouiAddContentDialog(
     onSendText: () -> Unit,
     onPasteClipboard: () -> Unit,
 ) {
-    CouiContentDialog(
+    CouiBottomSheet(
         show = show,
         title = stringResource(R.string.sheet_add_content_title),
         onDismissRequest = onDismissRequest,
-        confirmAction =
-            CouiDialogAction(
-                text = stringResource(R.string.btn_close),
+        trailingButton =
+            CouiSheetButton(
+                label = stringResource(R.string.btn_close),
                 onClick = onDismissRequest,
             ),
     ) {
-        CouiDialogCard(contentPadding = 0.dp) {
+        Group {
             CouiArrowRow(
                 title = stringResource(R.string.sheet_add_file_title),
                 onClick = {
@@ -197,10 +191,11 @@ internal fun CouiAddContentDialog(
                 },
             )
         }
+        Spacer(modifier = Modifier.height(8.dp))
     }
 }
 
-/** coUI 传输历史详情弹窗（保留退场动画，替代 WindowBottomSheet）。 */
+/** coUI 传输历史详情底部面板（使用库 `BottomSheet`，保留退场动画）。 */
 @Composable
 internal fun CouiHistoryDetailDialog(
     item: TransferHistoryItem?,
@@ -215,7 +210,6 @@ internal fun CouiHistoryDetailDialog(
     }
     val renderItem = item ?: lastItem
     val context = LocalContext.current
-    val primaryActionColors = couiPrimaryActionColors()
     val formattedTime =
         if (renderItem != null) {
             rememberUiTimeText("yyyy-MM-dd HH:mm:ss", renderItem.timestamp)
@@ -225,24 +219,7 @@ internal fun CouiHistoryDetailDialog(
     val fileListMaxHeight = rememberDialogContentMaxHeight()
     val canResend = onResend != null && renderItem != null
 
-    val confirmAction =
-        if (onResend != null && renderItem != null) {
-            CouiDialogAction(
-                text = stringResource(R.string.history_action_resend),
-                onClick = { onResend.invoke(renderItem) },
-                style = CouiDialogActionStyle.Primary,
-                colors = primaryActionColors,
-            )
-        } else {
-            CouiDialogAction(
-                text = stringResource(R.string.btn_close),
-                onClick = onDismissRequest,
-                style = CouiDialogActionStyle.Primary,
-                colors = primaryActionColors,
-            )
-        }
-
-    CouiContentDialog(
+    CouiBottomSheet(
         show = show && renderItem != null,
         title =
             if (renderItem?.isTextMessage == true) {
@@ -251,224 +228,260 @@ internal fun CouiHistoryDetailDialog(
                 stringResource(R.string.history_detail_file_title)
             },
         onDismissRequest = onDismissRequest,
-        confirmAction = confirmAction,
-        dismissAction =
+        nestedScrollEnabled = true,
+        leadingButton =
             if (canResend) {
-                CouiDialogAction(
-                    text = stringResource(R.string.btn_close),
+                CouiSheetButton(
+                    label = stringResource(R.string.btn_close),
                     onClick = onDismissRequest,
                 )
             } else {
                 null
             },
-        neutralAction =
-            renderItem?.let { current ->
-                CouiDialogAction(
-                    text = stringResource(R.string.history_detail_btn_delete_record),
-                    onClick = {
-                        onDelete(current.id)
-                        onDismissRequest()
-                        Toast.makeText(context, context.getString(R.string.toast_history_item_deleted), Toast.LENGTH_SHORT).show()
-                    },
+        trailingButton =
+            if (canResend) {
+                CouiSheetButton(
+                    label = stringResource(R.string.history_action_resend),
+                    onClick = { onResend.invoke(renderItem) },
+                )
+            } else {
+                CouiSheetButton(
+                    label = stringResource(R.string.btn_close),
+                    onClick = onDismissRequest,
                 )
             },
     ) {
-        if (renderItem == null) return@CouiContentDialog
+        if (renderItem == null) return@CouiBottomSheet
         val scheme = CouiTheme.colorScheme
-        CouiDialogCard {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    BasicText(
-                        text =
-                            if (renderItem.isIncoming) {
-                                stringResource(R.string.history_detail_sender, renderItem.deviceAlias)
-                            } else {
-                                stringResource(R.string.history_detail_receiver, renderItem.deviceAlias)
-                            },
-                        style =
-                            rememberCouiTextStyle(CouiTextKind.ItemTitle).copy(
-                                color = scheme.onSurface,
-                                fontWeight = FontWeight.SemiBold,
-                            ),
-                        modifier = Modifier.weight(1f).padding(end = 8.dp),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text =
-                            when (renderItem.status) {
-                                TransferStatus.Completed -> stringResource(R.string.status_completed)
-                                TransferStatus.Failed -> stringResource(R.string.status_failed)
-                                TransferStatus.Canceled -> stringResource(R.string.status_canceled)
-                                else -> stringResource(R.string.status_processing)
-                            },
-                        kind = CouiTextKind.ItemSummary,
-                        color =
-                            when (renderItem.status) {
-                                TransferStatus.Completed -> couiSuccessColor()
-                                TransferStatus.Failed -> couiDangerColor()
-                                else -> scheme.onSurfaceVariant
-                            },
-                        maxLines = 1,
-                    )
-                }
-                CouiDialogInfoRow(label = stringResource(R.string.history_detail_device_ip), value = renderItem.deviceIp)
-                CouiDialogInfoRow(label = stringResource(R.string.history_detail_time), value = formattedTime)
-                if (!renderItem.isTextMessage) {
-                    CouiDialogInfoRow(
-                        label = stringResource(R.string.history_detail_total),
-                        value = stringResource(R.string.history_detail_total_summary, renderItem.fileCount, renderItem.formattedSize),
-                    )
-                }
-            }
-        }
-
-        if (renderItem.isTextMessage && !renderItem.textContent.isNullOrEmpty()) {
-            val textContent = renderItem.textContent
-            val detectedUrl = remember(textContent) { detectWebUrlInText(textContent) }
-            val copyText: () -> Unit = {
-                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                clipboard.setPrimaryClip(ClipData.newPlainText("LocalSend Text", textContent))
-                Toast.makeText(context, context.getString(R.string.toast_copied_to_clipboard), Toast.LENGTH_SHORT).show()
-            }
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             CouiDialogCard {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Column(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = rememberDialogContentMaxHeight(0.3f, 96.dp, 220.dp))
-                                .verticalScroll(rememberScrollState()),
-                    ) {
-                        SelectionContainer {
-                            Text(
-                                text = textContent,
-                                kind = CouiTextKind.ItemTitle,
-                            )
-                        }
-                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        CouiDialogPillButton(
-                            text = stringResource(R.string.history_detail_btn_copy_text),
-                            onClick = copyText,
-                            primary = detectedUrl == null,
-                        )
-                        if (detectedUrl != null) {
-                            CouiDialogPillButton(
-                                text = stringResource(R.string.btn_open_link),
-                                primary = true,
-                                onClick = {
-                                    try {
-                                        val intent =
-                                            Intent(Intent.ACTION_VIEW, Uri.parse(detectedUrl)).apply {
-                                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                            }
-                                        context.startActivity(intent)
-                                    } catch (e: Exception) {
-                                        Toast.makeText(context, context.getString(R.string.toast_cannot_open_link), Toast.LENGTH_SHORT).show()
-                                    }
+                        BasicText(
+                            text =
+                                if (renderItem.isIncoming) {
+                                    stringResource(R.string.history_detail_sender, renderItem.deviceAlias)
+                                } else {
+                                    stringResource(R.string.history_detail_receiver, renderItem.deviceAlias)
                                 },
-                            )
-                        }
+                            style =
+                                rememberCouiTextStyle(CouiTextKind.ItemTitle).copy(
+                                    color = scheme.onSurface,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                            modifier = Modifier.weight(1f).padding(end = 8.dp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text =
+                                when (renderItem.status) {
+                                    TransferStatus.Completed -> stringResource(R.string.status_completed)
+                                    TransferStatus.Failed -> stringResource(R.string.status_failed)
+                                    TransferStatus.Canceled -> stringResource(R.string.status_canceled)
+                                    else -> stringResource(R.string.status_processing)
+                                },
+                            kind = CouiTextKind.ItemSummary,
+                            color =
+                                when (renderItem.status) {
+                                    TransferStatus.Completed -> couiSuccessColor()
+                                    TransferStatus.Failed -> couiDangerColor()
+                                    else -> scheme.onSurfaceVariant
+                                },
+                            maxLines = 1,
+                        )
+                    }
+                    CouiDialogInfoRow(label = stringResource(R.string.history_detail_device_ip), value = renderItem.deviceIp)
+                    CouiDialogInfoRow(label = stringResource(R.string.history_detail_time), value = formattedTime)
+                    if (!renderItem.isTextMessage) {
+                        CouiDialogInfoRow(
+                            label = stringResource(R.string.history_detail_total),
+                            value = stringResource(R.string.history_detail_total_summary, renderItem.fileCount, renderItem.formattedSize),
+                        )
                     }
                 }
             }
-        } else if (renderItem.fileEntries.isNotEmpty()) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.history_detail_included_files),
-                    kind = CouiTextKind.ItemSummary,
-                    color = scheme.onSurfaceVariant,
-                )
-                LazyColumn(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = fileListMaxHeight),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(renderItem.fileEntries) { file ->
-                        val interactionSource = remember { MutableInteractionSource() }
-                        CouiDialogCard(
+
+            if (renderItem.isTextMessage && !renderItem.textContent.isNullOrEmpty()) {
+                val textContent = renderItem.textContent
+                val detectedUrl = remember(textContent) { detectWebUrlInText(textContent) }
+                val copyText: () -> Unit = {
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("LocalSend Text", textContent))
+                    Toast.makeText(context, context.getString(R.string.toast_copied_to_clipboard), Toast.LENGTH_SHORT).show()
+                }
+                CouiDialogCard {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Column(
                             modifier =
                                 Modifier
-                                    .couiButtonFeedback(CouiTheme.isDark, interactionSource, list = true)
-                                    .clickable(
-                                        interactionSource = interactionSource,
-                                        indication = null,
-                                        role = Role.Button,
-                                    ) {
-                                        file.uri?.let { uri ->
-                                            try {
-                                                val intent =
-                                                    Intent(Intent.ACTION_VIEW).apply {
-                                                        setDataAndType(uri, file.mimeType)
-                                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-                                                    }
-                                                context.startActivity(intent)
-                                            } catch (e: Exception) {
-                                                Toast.makeText(context, context.getString(R.string.toast_cannot_open_file), Toast.LENGTH_SHORT).show()
-                                            }
+                                    .fillMaxWidth()
+                                    .heightIn(max = rememberDialogContentMaxHeight(0.3f, 96.dp, 220.dp))
+                                    .verticalScroll(rememberScrollState()),
+                        ) {
+                            SelectionContainer {
+                                Text(
+                                    text = textContent,
+                                    kind = CouiTextKind.ItemTitle,
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        ) {
+                            CouiDialogPillButton(
+                                text = stringResource(R.string.history_detail_btn_copy_text),
+                                onClick = copyText,
+                                primary = detectedUrl == null,
+                            )
+                            if (detectedUrl != null) {
+                                CouiDialogPillButton(
+                                    text = stringResource(R.string.btn_open_link),
+                                    primary = true,
+                                    onClick = {
+                                        try {
+                                            val intent =
+                                                Intent(Intent.ACTION_VIEW, Uri.parse(detectedUrl)).apply {
+                                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                }
+                                            context.startActivity(intent)
+                                        } catch (e: Exception) {
+                                            Toast.makeText(context, context.getString(R.string.toast_cannot_open_link), Toast.LENGTH_SHORT).show()
                                         }
                                     },
-                            contentPadding = 12.dp,
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                FileThumbnailContent(
-                                    name = file.name,
-                                    mimeType = file.mimeType,
-                                    uri = file.uri,
-                                    path = file.path,
-                                    isTextMessage = false,
-                                    stateKey = file.uriString ?: file.name,
-                                    size = 36.dp,
                                 )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = file.name,
-                                        kind = CouiTextKind.ItemTitle,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
+                            }
+                        }
+                    }
+                }
+            } else if (renderItem.fileEntries.isNotEmpty()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.history_detail_included_files),
+                        kind = CouiTextKind.ItemSummary,
+                        color = scheme.onSurfaceVariant,
+                    )
+                    LazyColumn(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = fileListMaxHeight),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(renderItem.fileEntries) { file ->
+                            val interactionSource = remember { MutableInteractionSource() }
+                            CouiDialogCard(
+                                modifier =
+                                    Modifier
+                                        .couiButtonFeedback(CouiTheme.isDark, interactionSource, list = true)
+                                        .clickable(
+                                            interactionSource = interactionSource,
+                                            indication = null,
+                                            role = Role.Button,
+                                        ) {
+                                            file.uri?.let { uri ->
+                                                try {
+                                                    val intent =
+                                                        Intent(Intent.ACTION_VIEW).apply {
+                                                            setDataAndType(uri, file.mimeType)
+                                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                        }
+                                                    context.startActivity(intent)
+                                                } catch (e: Exception) {
+                                                    Toast.makeText(context, context.getString(R.string.toast_cannot_open_file), Toast.LENGTH_SHORT).show()
+                                                }
+                                            }
+                                        },
+                                contentPadding = 12.dp,
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    FileThumbnailContent(
+                                        name = file.name,
+                                        mimeType = file.mimeType,
+                                        uri = file.uri,
+                                        path = file.path,
+                                        isTextMessage = false,
+                                        stateKey = file.uriString ?: file.name,
+                                        size = 36.dp,
                                     )
-                                    Text(
-                                        text = FileItem.formatFileSize(file.size),
-                                        kind = CouiTextKind.ItemSummary,
-                                        color = scheme.onSurfaceVariant,
-                                    )
-                                }
-                                if (InstallHelper.isApk(file.name)) {
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    CouiDialogPillButton(
-                                        text = stringResource(R.string.btn_install_apk),
-                                        primary = true,
-                                        onClick = { launchCouiApkInstall(context, file.path, file.uriString) },
-                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = file.name,
+                                            kind = CouiTextKind.ItemTitle,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = FileItem.formatFileSize(file.size),
+                                            kind = CouiTextKind.ItemSummary,
+                                            color = scheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    if (InstallHelper.isApk(file.name)) {
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        CouiDialogPillButton(
+                                            text = stringResource(R.string.btn_install_apk),
+                                            primary = true,
+                                            onClick = { launchCouiApkInstall(context, file.path, file.uriString) },
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
+
+            val deleteSource = remember { MutableInteractionSource() }
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(CouiShape(16.dp))
+                        .background(couiDangerColor().copy(alpha = if (CouiTheme.isDark) 0.16f else 0.10f))
+                        .couiButtonFeedback(CouiTheme.isDark, deleteSource, list = true)
+                        .clickable(
+                            interactionSource = deleteSource,
+                            indication = null,
+                            role = Role.Button,
+                        ) {
+                            onDelete(renderItem.id)
+                            onDismissRequest()
+                            Toast.makeText(context, context.getString(R.string.toast_history_item_deleted), Toast.LENGTH_SHORT).show()
+                        }.padding(vertical = 14.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                BasicText(
+                    text = stringResource(R.string.history_detail_btn_delete_record),
+                    style =
+                        rememberCouiTextStyle(CouiTextKind.ItemTitle).copy(
+                            color = couiDangerColor(),
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                )
+            }
+            Spacer(modifier = Modifier.height(4.dp))
         }
     }
 }
@@ -523,51 +536,19 @@ internal fun CouiWebShareDialog(
     }
 
     val scheme = CouiTheme.colorScheme
-    val dangerActionColors = couiPrimaryActionColors(danger = true)
-    val primaryActionColors = couiPrimaryActionColors()
 
-    val confirmAction =
-        when {
-            isSharing ->
-                CouiDialogAction(
-                    text = stringResource(R.string.webshare_btn_stop_share),
-                    onClick = { manager.stopShare() },
-                    style = CouiDialogActionStyle.Primary,
-                    colors = dangerActionColors,
-                )
-            selectedFiles.isNotEmpty() ->
-                CouiDialogAction(
-                    text = stringResource(R.string.webshare_btn_share_selected, selectedFiles.size),
-                    onClick = { manager.startShare(selectedFiles) },
-                    style = CouiDialogActionStyle.Primary,
-                    colors = primaryActionColors,
-                )
-            else ->
-                CouiDialogAction(
-                    text = stringResource(R.string.btn_close),
-                    onClick = onDismissRequest,
-                )
-        }
-
-    val dismissAction =
-        if (isSharing || selectedFiles.isNotEmpty()) {
-            CouiDialogAction(
-                text = stringResource(R.string.btn_close),
-                onClick = onDismissRequest,
-            )
-        } else {
-            null
-        }
-
-    CouiContentDialog(
+    CouiBottomSheet(
         show = show,
         title = stringResource(R.string.webshare_dialog_title),
         onDismissRequest = onDismissRequest,
-        confirmAction = confirmAction,
-        dismissAction = dismissAction,
+        trailingButton =
+            CouiSheetButton(
+                label = stringResource(R.string.btn_close),
+                onClick = onDismissRequest,
+            ),
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -691,6 +672,53 @@ internal fun CouiWebShareDialog(
                     }
                 }
             }
+
+            if (isSharing || selectedFiles.isNotEmpty()) {
+                val actionSource = remember { MutableInteractionSource() }
+                val actionBg =
+                    if (isSharing) {
+                        couiDangerColor().copy(alpha = if (CouiTheme.isDark) 0.18f else 0.10f)
+                    } else {
+                        scheme.accent
+                    }
+                val actionFg = if (isSharing) couiDangerColor() else scheme.onAccent
+                val actionText =
+                    if (isSharing) {
+                        stringResource(R.string.webshare_btn_stop_share)
+                    } else {
+                        stringResource(R.string.webshare_btn_share_selected, selectedFiles.size)
+                    }
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(CouiShape(16.dp))
+                            .background(actionBg)
+                            .couiButtonFeedback(CouiTheme.isDark, actionSource, list = true)
+                            .clickable(
+                                interactionSource = actionSource,
+                                indication = null,
+                                role = Role.Button,
+                            ) {
+                                if (isSharing) {
+                                    manager.stopShare()
+                                } else {
+                                    manager.startShare(selectedFiles)
+                                }
+                            }.padding(vertical = 14.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    BasicText(
+                        text = actionText,
+                        style =
+                            rememberCouiTextStyle(CouiTextKind.ItemTitle).copy(
+                                color = actionFg,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(4.dp))
         }
     }
 }
@@ -763,42 +791,7 @@ private fun CouiAppIconImage(
     }
 }
 
-@Composable
-private fun CouiIndeterminatePulseBar(modifier: Modifier = Modifier) {
-    val transition = rememberInfiniteTransition(label = "app_picker_loading")
-    val fraction by transition.animateFloat(
-        initialValue = -0.35f,
-        targetValue = 1.0f,
-        animationSpec =
-            infiniteRepeatable(
-                animation = tween(durationMillis = 1000, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-        label = "app_picker_loading_offset",
-    )
-    val scheme = CouiTheme.colorScheme
-    BoxWithConstraints(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .height(6.dp)
-                .clip(CouiCapsuleShape)
-                .background(scheme.onSurface.copy(alpha = if (CouiTheme.isDark) 0.12f else 0.08f)),
-    ) {
-        val barWidth = maxWidth * 0.35f
-        Box(
-            modifier =
-                Modifier
-                    .offset(x = maxWidth * fraction)
-                    .width(barWidth)
-                    .height(6.dp)
-                    .clip(CouiCapsuleShape)
-                    .background(scheme.accent),
-        )
-    }
-}
-
-/** coUI 已安装应用多选弹窗（替代 WindowBottomSheet）。 */
+/** coUI 已安装应用多选底部面板（使用库 `BottomSheet`）。 */
 @Composable
 internal fun CouiAppPickerDialog(
     show: Boolean,
@@ -838,241 +831,244 @@ internal fun CouiAppPickerDialog(
 
     val isAllFilteredSelected = filteredApps.isNotEmpty() && filteredApps.all { selectedPackages.contains(it.packageName) }
     val scheme = CouiTheme.colorScheme
-    val primaryActionColors = couiPrimaryActionColors()
+    val sheetHeight = (LocalConfiguration.current.screenHeightDp * 0.85f).dp
 
-    CouiContentDialog(
+    CouiBottomSheet(
         show = show,
         title = stringResource(R.string.app_picker_title),
         onDismissRequest = onDismissRequest,
-        confirmAction =
-            CouiDialogAction(
-                text = stringResource(R.string.app_picker_btn_add_selected, selectedPackages.size),
+        sheetHeight = sheetHeight,
+        nestedScrollEnabled = true,
+        scrollableContent = false,
+        leadingButton =
+            CouiSheetButton(
+                label = stringResource(R.string.btn_cancel),
+                onClick = onDismissRequest,
+            ),
+        trailingButton =
+            CouiSheetButton(
+                label = stringResource(R.string.app_picker_btn_add_selected, selectedPackages.size),
+                enabled = selectedPackages.isNotEmpty(),
                 onClick = {
                     val selectedApps = allApps.filter { selectedPackages.contains(it.packageName) }
                     manager.addAppsAsFiles(selectedApps)
                     onDismissRequest()
                 },
-                enabled = selectedPackages.isNotEmpty(),
-                style = CouiDialogActionStyle.Primary,
-                colors = primaryActionColors,
-            ),
-        dismissAction =
-            CouiDialogAction(
-                text = stringResource(R.string.btn_cancel),
-                onClick = onDismissRequest,
             ),
     ) {
-        CouiDialogTextField(
-            value = searchQuery,
-            onValueChange = { searchQuery = it },
-            placeholder = stringResource(R.string.app_picker_search_label),
-            singleLine = true,
-            clearContentDescription = stringResource(R.string.btn_clear),
-        )
-
         Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(
+            CouiDialogTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = stringResource(R.string.app_picker_search_label),
+                singleLine = true,
+                clearContentDescription = stringResource(R.string.btn_clear),
+            )
+
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier =
-                        Modifier
-                            .clip(CouiShape(8.dp))
-                            .couiMinTouchTarget()
-                            .toggleable(
-                                value = showSystemApps,
-                                role = Role.Checkbox,
-                                onValueChange = { showSystemApps = it },
-                            ).padding(end = 6.dp),
-                ) {
-                    Checkbox(checked = showSystemApps)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(R.string.app_picker_show_system_apps),
-                        kind = CouiTextKind.ItemSummary,
-                        color = scheme.onSurfaceVariant,
-                    )
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = stringResource(R.string.app_picker_selected_count, selectedPackages.size, filteredApps.size),
-                        kind = CouiTextKind.ItemSummary,
-                        color = scheme.onSurfaceVariant,
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    BasicText(
-                        text = if (isRefreshing) stringResource(R.string.app_picker_refreshing) else stringResource(R.string.btn_refresh),
-                        style =
-                            rememberCouiTextStyle(CouiTextKind.ItemSummary).copy(
-                                color = if (isRefreshing) scheme.onSurfaceVariant else scheme.accentOnSurface,
-                                fontWeight = FontWeight.Medium,
-                            ),
-                        modifier =
-                            Modifier
-                                .clip(CouiShape(8.dp))
-                                .clickable(role = Role.Button, enabled = !isRefreshing) {
-                                    coroutineScope.launch {
-                                        isRefreshing = true
-                                        allApps = manager.getInstalledApps(forceRefresh = true)
-                                        isRefreshing = false
-                                    }
-                                }.padding(horizontal = 8.dp, vertical = 10.dp),
-                    )
-                }
-            }
-
-            if (filteredApps.isNotEmpty()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val selectAllLabel =
-                        when {
-                            searchQuery.isNotBlank() && isAllFilteredSelected -> stringResource(R.string.app_picker_deselect_all_filtered, filteredApps.size)
-                            searchQuery.isNotBlank() && !isAllFilteredSelected -> stringResource(R.string.app_picker_select_all_filtered, filteredApps.size)
-                            isAllFilteredSelected -> stringResource(R.string.app_picker_deselect_all)
-                            else -> stringResource(R.string.app_picker_select_all)
-                        }
-                    BasicText(
-                        text = selectAllLabel,
-                        style =
-                            rememberCouiTextStyle(CouiTextKind.ItemSummary).copy(
-                                color = scheme.accentOnSurface,
-                                fontWeight = FontWeight.Medium,
-                            ),
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
                         modifier =
                             Modifier
                                 .clip(CouiShape(8.dp))
-                                .clickable(role = Role.Button) {
-                                    selectedPackages =
-                                        if (isAllFilteredSelected) {
-                                            selectedPackages - filteredApps.map { it.packageName }.toSet()
-                                        } else {
-                                            selectedPackages + filteredApps.map { it.packageName }
+                                .couiMinTouchTarget()
+                                .toggleable(
+                                    value = showSystemApps,
+                                    role = Role.Checkbox,
+                                    onValueChange = { showSystemApps = it },
+                                ).padding(end = 6.dp),
+                    ) {
+                        Checkbox(checked = showSystemApps)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.app_picker_show_system_apps),
+                            kind = CouiTextKind.ItemSummary,
+                            color = scheme.onSurfaceVariant,
+                        )
+                    }
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = stringResource(R.string.app_picker_selected_count, selectedPackages.size, filteredApps.size),
+                            kind = CouiTextKind.ItemSummary,
+                            color = scheme.onSurfaceVariant,
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        BasicText(
+                            text = if (isRefreshing) stringResource(R.string.app_picker_refreshing) else stringResource(R.string.btn_refresh),
+                            style =
+                                rememberCouiTextStyle(CouiTextKind.ItemSummary).copy(
+                                    color = if (isRefreshing) scheme.onSurfaceVariant else scheme.accentOnSurface,
+                                    fontWeight = FontWeight.Medium,
+                                ),
+                            modifier =
+                                Modifier
+                                    .clip(CouiShape(8.dp))
+                                    .clickable(role = Role.Button, enabled = !isRefreshing) {
+                                        coroutineScope.launch {
+                                            isRefreshing = true
+                                            allApps = manager.getInstalledApps(forceRefresh = true)
+                                            isRefreshing = false
                                         }
-                                }.padding(horizontal = 8.dp, vertical = 8.dp),
-                    )
+                                    }.padding(horizontal = 8.dp, vertical = 10.dp),
+                        )
+                    }
+                }
+
+                if (filteredApps.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        val selectAllLabel =
+                            when {
+                                searchQuery.isNotBlank() && isAllFilteredSelected -> stringResource(R.string.app_picker_deselect_all_filtered, filteredApps.size)
+                                searchQuery.isNotBlank() && !isAllFilteredSelected -> stringResource(R.string.app_picker_select_all_filtered, filteredApps.size)
+                                isAllFilteredSelected -> stringResource(R.string.app_picker_deselect_all)
+                                else -> stringResource(R.string.app_picker_select_all)
+                            }
+                        BasicText(
+                            text = selectAllLabel,
+                            style =
+                                rememberCouiTextStyle(CouiTextKind.ItemSummary).copy(
+                                    color = scheme.accentOnSurface,
+                                    fontWeight = FontWeight.Medium,
+                                ),
+                            modifier =
+                                Modifier
+                                    .clip(CouiShape(8.dp))
+                                    .clickable(role = Role.Button) {
+                                        selectedPackages =
+                                            if (isAllFilteredSelected) {
+                                                selectedPackages - filteredApps.map { it.packageName }.toSet()
+                                            } else {
+                                                selectedPackages + filteredApps.map { it.packageName }
+                                            }
+                                    }.padding(horizontal = 8.dp, vertical = 8.dp),
+                        )
+                    }
                 }
             }
-        }
 
-        val listMaxHeight = rememberDialogContentMaxHeight(0.45f, 180.dp, 420.dp)
-        val placeholderHeight = listMaxHeight * 0.55f
-
-        if (show && (isLoading || isRefreshing)) {
-            Column(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .height(placeholderHeight)
-                        .padding(horizontal = 24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
-            ) {
-                CouiIndeterminatePulseBar()
-                Text(
-                    text = stringResource(R.string.app_picker_refreshing),
-                    kind = CouiTextKind.ItemSummary,
-                    color = scheme.onSurfaceVariant,
-                )
-            }
-        } else if (filteredApps.isEmpty()) {
-            Box(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .height(placeholderHeight),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = stringResource(R.string.app_picker_empty),
-                    kind = CouiTextKind.ItemTitle,
-                    color = scheme.onSurfaceVariant,
-                )
-            }
-        } else {
-            LazyColumn(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = listMaxHeight),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                items(
-                    items = filteredApps,
-                    key = { it.packageName },
-                    contentType = { "app_info_card" },
-                ) { app ->
-                    val isSelected = selectedPackages.contains(app.packageName)
-                    val interactionSource = remember { MutableInteractionSource() }
-                    CouiDialogCard(
-                        modifier =
-                            Modifier
-                                .couiButtonFeedback(CouiTheme.isDark, interactionSource, list = true)
-                                .toggleable(
-                                    value = isSelected,
-                                    interactionSource = interactionSource,
-                                    indication = null,
-                                    role = Role.Checkbox,
-                                    onValueChange = {
-                                        selectedPackages =
-                                            if (isSelected) {
-                                                selectedPackages - app.packageName
-                                            } else {
-                                                selectedPackages + app.packageName
-                                            }
-                                    },
-                                ),
-                        contentPadding = 12.dp,
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
+            if (show && (isLoading || isRefreshing)) {
+                Column(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .padding(horizontal = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+                ) {
+                    CouiIndeterminateProgressBar()
+                    Text(
+                        text = stringResource(R.string.app_picker_refreshing),
+                        kind = CouiTextKind.ItemSummary,
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
+            } else if (filteredApps.isEmpty()) {
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = stringResource(R.string.app_picker_empty),
+                        kind = CouiTextKind.ItemTitle,
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    items(
+                        items = filteredApps,
+                        key = { it.packageName },
+                        contentType = { "app_info_card" },
+                    ) { app ->
+                        val isSelected = selectedPackages.contains(app.packageName)
+                        val interactionSource = remember { MutableInteractionSource() }
+                        CouiDialogCard(
+                            modifier =
+                                Modifier
+                                    .couiButtonFeedback(CouiTheme.isDark, interactionSource, list = true)
+                                    .toggleable(
+                                        value = isSelected,
+                                        interactionSource = interactionSource,
+                                        indication = null,
+                                        role = Role.Checkbox,
+                                        onValueChange = {
+                                            selectedPackages =
+                                                if (isSelected) {
+                                                    selectedPackages - app.packageName
+                                                } else {
+                                                    selectedPackages + app.packageName
+                                                }
+                                        },
+                                    ),
+                            contentPadding = 12.dp,
                         ) {
-                            Checkbox(checked = isSelected)
-                            Spacer(modifier = Modifier.width(10.dp))
-                            CouiAppIconImage(
-                                packageName = app.packageName,
-                                modifier = Modifier.size(38.dp),
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    BasicText(
-                                        text = app.label,
-                                        style =
-                                            rememberCouiTextStyle(CouiTextKind.ItemTitle).copy(
-                                                color = scheme.onSurface,
-                                                fontWeight = FontWeight.SemiBold,
-                                            ),
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Checkbox(checked = isSelected)
+                                Spacer(modifier = Modifier.width(10.dp))
+                                CouiAppIconImage(
+                                    packageName = app.packageName,
+                                    modifier = Modifier.size(38.dp),
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        BasicText(
+                                            text = app.label,
+                                            style =
+                                                rememberCouiTextStyle(CouiTextKind.ItemTitle).copy(
+                                                    color = scheme.onSurface,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                ),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        )
+                                        if (app.isSystemApp) {
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = stringResource(R.string.app_picker_system_tag),
+                                                kind = CouiTextKind.ItemSummary,
+                                                color = scheme.accentOnSurface,
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = "${app.packageName} · v${app.versionName} · ${FileItem.formatFileSize(app.apkSize)}",
+                                        kind = CouiTextKind.ItemSummary,
+                                        color = scheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false),
                                     )
-                                    if (app.isSystemApp) {
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(
-                                            text = stringResource(R.string.app_picker_system_tag),
-                                            kind = CouiTextKind.ItemSummary,
-                                            color = scheme.accentOnSurface,
-                                        )
-                                    }
                                 }
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = "${app.packageName} · v${app.versionName} · ${FileItem.formatFileSize(app.apkSize)}",
-                                    kind = CouiTextKind.ItemSummary,
-                                    color = scheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
                             }
                         }
                     }

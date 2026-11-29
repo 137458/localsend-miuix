@@ -17,9 +17,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.blur.RuntimeShader
-import top.yukonga.miuix.kmp.blur.asBrush
-import top.yukonga.miuix.kmp.blur.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.material.RuntimeShader
+import top.yukonga.miuix.kmp.material.asBrush
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 
 internal class InteractiveHighlight(
     private val animationScope: CoroutineScope,
@@ -53,7 +53,7 @@ internal class InteractiveHighlight(
                         y = pos.y.coerceIn(0f, size.height),
                     )
                 val spotColor = Color.White.copy(alpha = 0.12f * progress)
-                if (spotShader != null) {
+                if (spotShader != null && isRuntimeShaderSupported()) {
                     spotShader.setColorUniform("color", spotColor)
                     spotShader.setFloatUniform("radius", radius)
                     spotShader.setFloatUniform("position", center.x, center.y)

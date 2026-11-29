@@ -1,5 +1,6 @@
 package org.localsend.miuix.ui.coui.component
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -166,6 +167,7 @@ internal fun <T> CouiChoiceRow(
 ) {
     val anchor = rememberCouiMenuAnchor()
     var expanded by rememberSaveable { mutableStateOf(false) }
+    val interactionSource = remember { MutableInteractionSource() }
     Box(
         modifier =
             Modifier
@@ -173,6 +175,21 @@ internal fun <T> CouiChoiceRow(
                 .couiMenuAnchor(anchor),
     ) {
         Item(
+            modifier =
+                Modifier
+                    .couiButtonFeedback(
+                        dark = CouiTheme.isDark,
+                        interactionSource = interactionSource,
+                        enabled = enabled,
+                        list = true,
+                        hoverLocked = expanded,
+                    ).clickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        enabled = enabled,
+                        role = Role.Button,
+                        onClick = { anchor.open { expanded = true } },
+                    ),
             title = { CouiRowTitle(title, enabled = enabled) },
             summary = couiSummaryOrNull(summary, enabled = enabled),
             trailing = {
@@ -191,7 +208,6 @@ internal fun <T> CouiChoiceRow(
                 }
             },
             enabled = enabled,
-            onClick = { if (enabled) anchor.open { expanded = true } },
         )
         Menu(
             expanded = expanded,

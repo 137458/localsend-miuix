@@ -70,11 +70,12 @@ import org.localsend.miuix.ui.coui.component.CouiArrowRow
 import org.localsend.miuix.ui.coui.component.CouiScreenLargeTopAppBar
 import org.localsend.miuix.ui.coui.component.CouiSwitchRow
 import org.localsend.miuix.ui.coui.component.CouiTopBarIconAction
+import org.localsend.miuix.ui.coui.dialog.CouiDialogProgressBar
 import org.localsend.miuix.ui.coui.dialog.CouiUpdateDialogHost
+import org.localsend.miuix.ui.coui.dialog.rememberCouiDialogMaterial
 import org.localsend.miuix.ui.coui.theme.couiDangerColor
 import org.localsend.miuix.updates.UpdateDownloadState
 import org.localsend.miuix.updates.UpdatePrompt
-import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Back
 import kotlin.math.round
@@ -304,6 +305,7 @@ fun CouiUpdateScreen(
         LoadingDialog(
             visible = isUserChecking,
             message = stringResource(R.string.update_checking_hint),
+            material = rememberCouiDialogMaterial(),
             onDismissRequest = {
                 checkJob?.cancel()
                 checkJob = null
@@ -375,7 +377,7 @@ private fun CouiUpdateHero(
 }
 
 /**
- * 下载进度与失败原因：与 HyperOS 版信息一致，进度条沿用 Miuix 组件（coUI 不提供进度控件）。
+ * 下载进度与失败原因：与 HyperOS 版信息一致，进度条使用 coUI 风格胶囊进度条。
  */
 @Composable
 private fun CouiDownloadStatus(state: UpdateDownloadState) {
@@ -399,7 +401,7 @@ private fun CouiDownloadStatus(state: UpdateDownloadState) {
                 )
             }
             Spacer(modifier = Modifier.height(6.dp))
-            LinearProgressIndicator(
+            CouiDialogProgressBar(
                 progress = updateProgressFraction(state),
                 modifier = Modifier.fillMaxWidth(),
             )

@@ -12,7 +12,9 @@ ktlint {
 
 android {
     namespace = "org.localsend.miuix"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
 
     defaultConfig {
         applicationId = "org.localsend.miuix.app"
@@ -85,7 +87,7 @@ android {
 }
 
 dependencies {
-    // coUI-Kit 0.0.1-alpha11 runtime 传递要求 core-ktx:1.19.1，显式对齐以避免编译/运行版本分裂
+    // coUI-Kit 传递要求 core-ktx:1.19.1，显式对齐以避免编译/运行版本分裂
     implementation("androidx.core:core-ktx:1.19.1")
     implementation("androidx.documentfile:documentfile:1.0.1")
     implementation("androidx.activity:activity-compose:1.9.3")
@@ -93,10 +95,10 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
 
     // Provides LocalNavigationEventDispatcherOwner needed by Miuix WindowDialog/NavigationBackHandler
-    implementation("androidx.navigationevent:navigationevent-compose:1.1.2")
+    implementation("androidx.navigationevent:navigationevent-compose:1.2.0")
 
-    // Jetpack Compose: Miuix 0.9.4 依赖 foundation:1.12.0，coUI 0.0.1-alpha11 强依赖 compose-bom-alpha:2026.08.01
-    // (将 ui/foundation 抬升至 1.13.0-alpha02，同时传递 kotlin-stdlib:2.4.20)。显式锁定同一 BOM 以消除隐式漂移，不可回钉至 1.7.6。
+    // Jetpack Compose: Miuix 0.9.5-rc01 依赖 foundation:1.13.0-rc01，coUI 0.0.1-alpha19 依赖 Compose 1.13.0
+    // (将 ui/foundation 抬升至 1.13.0，同时传递 kotlin-stdlib:2.4.21)。显式锁定 BOM 以消除隐式漂移，不可回钉至 1.7.6。
     val composeBom = platform("androidx.compose:compose-bom-alpha:2026.08.01")
     implementation(composeBom)
     implementation("androidx.compose.ui:ui")
@@ -104,17 +106,18 @@ dependencies {
     implementation("androidx.compose.ui:ui-util")
     implementation("androidx.compose.foundation:foundation")
 
-    // Miuix (HyperOS Compose UI Library, Nav & Blur Engine)
-    val miuixVersion = "0.9.4"
+    // Miuix (HyperOS Compose UI Library, Material, Nav & Blur Engine)
+    val miuixVersion = "0.9.5-rc01"
     implementation("top.yukonga.miuix.kmp:miuix-ui-android:$miuixVersion")
     implementation("top.yukonga.miuix.kmp:miuix-preference-android:$miuixVersion")
     implementation("top.yukonga.miuix.kmp:miuix-icons-android:$miuixVersion")
     implementation("top.yukonga.miuix.kmp:miuix-squircle-android:$miuixVersion")
+    implementation("top.yukonga.miuix.kmp:miuix-material-android:$miuixVersion")
     implementation("top.yukonga.miuix.kmp:miuix-blur-android:$miuixVersion")
     implementation("top.yukonga.miuix.kmp:miuix-nav-android:$miuixVersion")
 
-    // coUI-Kit (ColorOS Compose 皮肤方案；AAR 强制 minSdk 31，且强依赖 compose-bom-alpha:2026.08.01 与 foundation:1.12.0+)
-    implementation("io.github.itoseo:coui:0.0.1-alpha11")
+    // coUI-Kit (ColorOS Compose 皮肤方案；AAR 强制 minSdk 31，minCompileSdk 37.1，且依赖 Compose 1.13.0)
+    implementation("com.github.itoseo.coui-kit:coui:0.0.1-alpha19")
 
     // Kotlinx Coroutines & Serialization
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
