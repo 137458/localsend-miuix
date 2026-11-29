@@ -33,6 +33,7 @@ import org.localsend.miuix.network.IncomingDecision
 import org.localsend.miuix.network.InfoProbe
 import org.localsend.miuix.network.LocalSendClient
 import org.localsend.miuix.network.LocalSendServer
+import org.localsend.miuix.network.SslHelper
 import org.localsend.miuix.network.TlsStore
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -65,12 +66,16 @@ class LocalSendHttpsTransferTest {
                 override fun getApplicationContext(): android.content.Context = this
             }
         FingerprintTrust.clear()
+        FingerprintTrust.resetSslContext()
+        SslHelper.resetSslContext()
         TlsStore.init(context)
     }
 
     @After
     fun tearDown() {
         FingerprintTrust.clear()
+        FingerprintTrust.resetSslContext()
+        SslHelper.resetSslContext()
     }
 
     @Test

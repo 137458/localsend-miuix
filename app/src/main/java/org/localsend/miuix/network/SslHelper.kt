@@ -59,7 +59,10 @@ object SslHelper {
                     SSLContext.getInstance("TLS").apply {
                         init(km, trustAllCerts, SecureRandom())
                     }
-                customSslContext = sc
+                // TlsStore 未初始化前不缓存无客户端证书的上下文，避免永久丢失 mTLS 能力
+                if (km != null) {
+                    customSslContext = sc
+                }
                 return sc
             }
         }
@@ -166,7 +169,10 @@ object FingerprintTrust {
                     SSLContext.getInstance("TLS").apply {
                         init(km, arrayOf<TrustManager>(trustManager), SecureRandom())
                     }
-                customPinnedSslContext = sc
+                // TlsStore 未初始化前不缓存无客户端证书的上下文，避免永久丢失 mTLS 能力
+                if (km != null) {
+                    customPinnedSslContext = sc
+                }
                 return sc
             }
         }

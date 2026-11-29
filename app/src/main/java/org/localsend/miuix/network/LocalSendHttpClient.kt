@@ -17,12 +17,12 @@ internal object LocalSendHttpClient {
         connectTimeoutMs: Int,
         readTimeoutMs: Int,
         followRedirects: Boolean = true,
-        sslSocketFactory: SSLSocketFactory = FingerprintTrust.pinnedSslSocketFactory,
+        sslSocketFactory: SSLSocketFactory? = null,
         configure: HttpURLConnection.() -> Unit = {},
     ): HttpURLConnection =
         (URL(url).openConnection() as HttpURLConnection).apply {
             if (this is HttpsURLConnection) {
-                this.sslSocketFactory = sslSocketFactory
+                this.sslSocketFactory = sslSocketFactory ?: FingerprintTrust.pinnedSslSocketFactory
                 hostnameVerifier = SslHelper.trustAllHostnameVerifier
             }
             requestMethod = method
