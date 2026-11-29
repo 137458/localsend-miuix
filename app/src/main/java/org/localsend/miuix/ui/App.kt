@@ -403,13 +403,11 @@ fun App(manager: LocalSendManager) {
     MiuixTheme(controller = themeController) {
         val surfaceColor = MiuixTheme.colorScheme.surface
         val backdrop =
-            if (org.localsend.miuix.ui.effect
+            if (uiSkin != UiSkin.COLOROS &&
+                org.localsend.miuix.ui.effect
                     .isRuntimeShaderSupported()
             ) {
-                rememberLayerBackdrop {
-                    drawRect(surfaceColor)
-                    drawContent()
-                }
+                rememberLayerBackdrop(backgroundColor = surfaceColor)
             } else {
                 null
             }

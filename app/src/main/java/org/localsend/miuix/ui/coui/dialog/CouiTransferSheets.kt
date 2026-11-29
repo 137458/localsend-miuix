@@ -1144,7 +1144,6 @@ private fun CouiUpdateDialog(
     val scrollState = rememberScrollState()
     val notesMaxHeight = rememberDialogContentMaxHeight(fraction = 0.4f, min = 150.dp, max = 320.dp)
     val scheme = CouiTheme.colorScheme
-    val primaryActionColors = couiPrimaryActionColors()
 
     fun runPrimary() {
         when (plan.primaryAction) {
@@ -1165,7 +1164,6 @@ private fun CouiUpdateDialog(
                 onClick = { runPrimary() },
                 enabled = plan.primaryEnabled,
                 style = CouiDialogActionStyle.Primary,
-                colors = primaryActionColors,
             ),
         dismissAction =
             CouiDialogAction(
@@ -1300,7 +1298,6 @@ internal fun CouiFilePreviewDialog(
     val file = renderFiles[safeIndex]
     val previewMaxHeight = rememberDialogContentMaxHeight(fraction = 0.4f, min = 120.dp, max = 280.dp)
     val scheme = CouiTheme.colorScheme
-    val primaryActionColors = couiPrimaryActionColors()
 
     CouiContentDialog(
         show = show && files.isNotEmpty(),
@@ -1311,7 +1308,6 @@ internal fun CouiFilePreviewDialog(
                 text = stringResource(R.string.btn_close),
                 onClick = onDismissRequest,
                 style = CouiDialogActionStyle.Primary,
-                colors = primaryActionColors,
             ),
         dismissAction =
             if (file.isTextMessage && !file.textContent.isNullOrEmpty()) {

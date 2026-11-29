@@ -56,7 +56,7 @@
 
 ## coUI 能力与回退边界
 
-当前依赖 `com.github.itoseo.coui-kit:coui:0.0.1-alpha19`，模块 `minSdk = 31`，而库中若干原语要求 API 34。处理方式统一为“`SDK_INT` 分派 + 同文件内低版本平替”，不允许为了用库而抬高 `minSdk`。
+当前依赖 `com.github.itoseo.coui-kit:coui:0.0.1-alpha22`，模块 `minSdk = 31`，而库中若干原语要求 API 34。处理方式统一为“`SDK_INT` 分派 + 同文件内低版本平替”，不允许为了用库而抬高 `minSdk`。
 
 - TopAppBar 按钮组（`CouiCommonComponents.kt`，`COUI_TOP_BAR_BUTTON_MIN_SDK = 34`）：API 34 及以上用 `TopAppBarButtonGroup` / `TopAppBarButton`，低版本回退 `CouiIconAction` 与紧凑 `Row`。
 - 悬浮导航栏（`CouiSkinNavigationBar.kt`，`COUI_FLOATING_NAV_BAR_MIN_SDK = 34`）：API 34 及以上用库 `NavigationBar`，低版本用同文件的 `CouiPlainNavigationBar`。

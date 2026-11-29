@@ -44,7 +44,6 @@ internal fun CouiInputDialog(
                 onClick = onConfirm,
                 enabled = confirmEnabled,
                 style = CouiDialogActionStyle.Primary,
-                colors = couiPrimaryActionColors(),
             ),
         clearContentDescription = clearContentDescription,
         title = title,

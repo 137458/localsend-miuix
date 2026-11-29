@@ -44,7 +44,6 @@ internal fun CouiCertFingerprintDialog(
                 text = stringResource(R.string.dialog_cert_btn_copy),
                 onClick = onCopyFingerprint,
                 style = CouiDialogActionStyle.Primary,
-                colors = couiPrimaryActionColors(),
             ),
         title = stringResource(R.string.dialog_cert_title),
         message = stringResource(R.string.dialog_cert_desc),

@@ -86,7 +86,6 @@ internal fun CouiIncomingTransferDialog(
     var selectedFileIds by remember(renderSession?.sessionId) {
         mutableStateOf(renderSession?.files?.map { it.id }?.toSet() ?: emptySet())
     }
-    val primaryActionColors = couiPrimaryActionColors()
     val placement = rememberCouiDialogPlacement()
     val material = rememberCouiDialogMaterial()
     val isTextMessage = renderSession?.isTextMessage == true
@@ -101,7 +100,6 @@ internal fun CouiIncomingTransferDialog(
                     text = stringResource(R.string.btn_copy),
                     onClick = onAcceptAndCopy,
                     style = CouiDialogActionStyle.Primary,
-                    colors = primaryActionColors,
                 )
             } else {
                 CouiDialogAction(
@@ -109,7 +107,6 @@ internal fun CouiIncomingTransferDialog(
                     onClick = { onAccept(selectedFileIds) },
                     enabled = selectedFileIds.isNotEmpty(),
                     style = CouiDialogActionStyle.Primary,
-                    colors = primaryActionColors,
                 )
             },
         title = if (isTextMessage) stringResource(R.string.dialog_incoming_text_title) else stringResource(R.string.dialog_incoming_files_title),

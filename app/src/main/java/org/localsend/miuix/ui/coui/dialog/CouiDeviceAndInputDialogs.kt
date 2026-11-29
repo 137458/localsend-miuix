@@ -47,7 +47,6 @@ internal fun CouiTextInputDialog(
     description: String? = null,
     extraContent: (@Composable () -> Unit)? = null,
 ) {
-    val primaryActionColors = couiPrimaryActionColors()
     CouiContentDialog(
         show = show,
         title = title,
@@ -63,7 +62,6 @@ internal fun CouiTextInputDialog(
                 },
                 enabled = confirmEnabled,
                 style = CouiDialogActionStyle.Primary,
-                colors = primaryActionColors,
             ),
         dismissAction =
             CouiDialogAction(
