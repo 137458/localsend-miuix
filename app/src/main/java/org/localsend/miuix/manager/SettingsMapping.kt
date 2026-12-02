@@ -43,7 +43,6 @@ internal fun loadSettings(
                 ),
             ),
         download = prefs.getBoolean(PreferenceKeys.KEY_DOWNLOAD, false),
-        webShareAutoAccept = prefs.getBoolean(PreferenceKeys.KEY_WEB_SHARE_AUTO_ACCEPT, false),
         pin = prefs.getString(PreferenceKeys.KEY_PIN, null),
         themeModeIndex = prefs.getInt(PreferenceKeys.KEY_THEME, 0),
         uiSkinIndex = prefs.getInt(PreferenceKeys.KEY_UI_SKIN, 0),
@@ -83,7 +82,6 @@ internal fun persistSettingsTo(
         .putBoolean(PreferenceKeys.KEY_USE_HTTPS, s.useHttps)
         .putString(PreferenceKeys.KEY_DEVICE_TYPE, s.deviceType.value)
         .putBoolean(PreferenceKeys.KEY_DOWNLOAD, s.download)
-        .putBoolean(PreferenceKeys.KEY_WEB_SHARE_AUTO_ACCEPT, s.webShareAutoAccept)
         .putString(PreferenceKeys.KEY_PIN, s.pin)
         .putInt(PreferenceKeys.KEY_THEME, s.themeModeIndex)
         .putInt(PreferenceKeys.KEY_UI_SKIN, s.uiSkinIndex)

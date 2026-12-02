@@ -459,10 +459,8 @@
     <!-- Settings: transfer finish -->
     <string name="settings_pref_auto_finish_title">Auto-collapse finished transfers</string>
 
-    <!-- Settings: quick save and web share -->
+    <!-- Settings: quick save -->
     <string name="receive_pref_quick_save_from_favorites_title">Favorites only</string>
-    <string name="settings_pref_web_share_auto_accept_title">Web Share auto-accept</string>
-    <string name="settings_pref_web_share_auto_accept_summary">Browser identity can be spoofed; trusted networks only</string>
 
     <!-- Settings: advanced network -->
     <string name="settings_section_advanced_network">Advanced network</string>

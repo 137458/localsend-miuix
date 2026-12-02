@@ -86,7 +86,6 @@ class LocalSendServer(
     private val isQuickSave: () -> Boolean,
     private val isQuickSaveFavoritesOnly: () -> Boolean,
     private val isFavoriteDevice: (Device) -> Boolean,
-    private val isWebShareAutoAccept: () -> Boolean,
     private val getSaveTarget: () -> SaveTarget,
     private val getPin: () -> String?,
     private val getUseHttps: () -> Boolean,
@@ -646,8 +645,7 @@ class LocalSendServer(
                 onSessionUpdated(session)
 
                 val approval =
-                    if (AcceptPolicy.shouldAutoAcceptWebShare(isWebShareAutoAccept(), senderDevice.deviceType) ||
-                        AcceptPolicy.shouldAutoAccept(
+                    if (AcceptPolicy.shouldAutoAccept(
                             quickSave = isQuickSave(),
                             favoritesOnly = isQuickSaveFavoritesOnly(),
                             isFavorite = isFavoriteDevice(senderDevice),

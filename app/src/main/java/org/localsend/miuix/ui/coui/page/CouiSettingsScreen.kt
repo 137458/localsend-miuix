@@ -310,6 +310,15 @@ fun CouiSettingsScreen(
                         },
                     )
                     Divider()
+                    CouiSwitchRow(
+                        title = stringResource(R.string.settings_pref_save_history_title),
+                        summary = stringResource(R.string.settings_pref_save_history_desc),
+                        checked = settings.saveToHistory,
+                        onCheckedChange = { checked ->
+                            manager.updateSettings { it.copy(saveToHistory = checked) }
+                        },
+                    )
+                    Divider()
                     CouiArrowRow(
                         title = stringResource(R.string.settings_pref_download_path_title),
                         summary = settings.downloadDisplay ?: settings.downloadPath,

@@ -27,8 +27,6 @@ data class AppSettings(
     val deviceType: DeviceType = DeviceType.mobile,
     // 是否允许其他方通过 Download(Web Share) API 请求本机文件，announce 时置入 download 字段
     val download: Boolean = false,
-    // 浏览器经 Web Share 回传文件时自动接受
-    val webShareAutoAccept: Boolean = false,
     // 接收方 PIN 保护：非空时，发送方需在 prepare-upload/download 携带 ?pin= 且匹配才被接受
     val pin: String? = null,
     // 应用界面语言："system"|"zh"|"en"，attachBaseContext 阶段直接读偏好

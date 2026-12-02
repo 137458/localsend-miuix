@@ -104,7 +104,7 @@ class SettingsMappingTest {
         assertEquals("system", settings.language)
         assertEquals(true, settings.useHttps)
         assertEquals(false, settings.quickSaveFromFavorites)
-        assertEquals(false, settings.webShareAutoAccept)
+        assertEquals(true, settings.saveToHistory)
         assertEquals(false, settings.autoFinish)
         assertEquals("", settings.networkWhitelist)
         assertEquals("", settings.networkBlacklist)
@@ -119,7 +119,7 @@ class SettingsMappingTest {
             AppSettings(
                 language = "en",
                 quickSaveFromFavorites = true,
-                webShareAutoAccept = true,
+                saveToHistory = false,
                 autoFinish = true,
                 networkWhitelist = "wlan0,192.168.",
                 networkBlacklist = "eth1",
@@ -130,7 +130,7 @@ class SettingsMappingTest {
         val loaded = loadSettings(prefs, alias = settings.alias, defaultDownloadPath = "/tmp")
         assertEquals("en", loaded.language)
         assertEquals(true, loaded.quickSaveFromFavorites)
-        assertEquals(true, loaded.webShareAutoAccept)
+        assertEquals(false, loaded.saveToHistory)
         assertEquals(true, loaded.autoFinish)
         assertEquals("wlan0,192.168.", loaded.networkWhitelist)
         assertEquals("eth1", loaded.networkBlacklist)

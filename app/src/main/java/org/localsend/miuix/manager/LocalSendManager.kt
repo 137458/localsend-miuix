@@ -236,7 +236,6 @@ class LocalSendManager(
             isQuickSave = { _settings.value.quickSave },
             isQuickSaveFavoritesOnly = { _settings.value.quickSaveFromFavorites },
             isFavoriteDevice = { device -> isFavorite(device) },
-            isWebShareAutoAccept = { _settings.value.webShareAutoAccept },
             getSaveTarget = { getSaveTarget() },
             getPin = { _settings.value.pin },
             getUseHttps = { _settings.value.useHttps },
