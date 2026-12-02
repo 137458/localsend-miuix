@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.graphics.Bitmap
 import android.os.Build
+import android.os.Bundle
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toBitmap
@@ -29,6 +30,25 @@ object LiveUpdatesCompat {
     const val CHIP_PREPARING = "..."
     const val CHIP_IN = "In "
     const val CHIP_OUT = "Out "
+    internal const val EXTRA_REQUEST_PROMOTED_ONGOING = "android.requestPromotedOngoing"
+    private const val API_BAKLAVA = 36
+    private const val API_BAKLAVA_1_FULL = 3600001
+
+    internal enum class PromotionMode {
+        NONE,
+        EXTRAS_FALLBACK,
+        NATIVE_SETTER,
+    }
+
+    internal fun promotionMode(
+        sdkInt: Int,
+        sdkIntFull: Int,
+    ): PromotionMode =
+        when {
+            sdkInt < API_BAKLAVA -> PromotionMode.NONE
+            sdkIntFull >= API_BAKLAVA_1_FULL -> PromotionMode.NATIVE_SETTER
+            else -> PromotionMode.EXTRAS_FALLBACK
+        }
 
     @Volatile
     private var cachedLargeIcon: Bitmap? = null
@@ -119,11 +139,17 @@ object LiveUpdatesCompat {
                             ).build(),
                     )
 
-            // 提升型 ongoing 从 API 36.1 才提供；36.0 设备直接调用会 NoSuchMethodError。
-            // 该字段同样自 API 36 存在，因此只在 SDK_INT >= 36 的块内读取
-            val promotedOngoing = Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.BAKLAVA_1
-            if (promotedOngoing) {
+            // 提升型 ongoing setter 从 API 36.1 才提供，36.0 直接调用会 NoSuchMethodError；
+            // 36.0 改为写入 android.requestPromotedOngoing extra（与 NotificationCompat 同源），
+            // 确保 Android 16.0 也能正常请求实时通知提升。
+            if (Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.BAKLAVA_1) {
                 nativeBuilder.setRequestPromotedOngoing(true)
+            } else if (promotionMode(Build.VERSION.SDK_INT, Build.VERSION.SDK_INT_FULL) == PromotionMode.EXTRAS_FALLBACK) {
+                nativeBuilder.addExtras(
+                    Bundle().apply {
+                        putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, true)
+                    },
+                )
             }
 
             getLargeIcon(context)?.let {

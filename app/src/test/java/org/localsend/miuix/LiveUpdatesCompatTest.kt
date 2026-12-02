@@ -102,4 +102,24 @@ class LiveUpdatesCompatTest {
         assertFalse("Chip must not render a second-level eta: $chipText", Regex("\\d+s$").containsMatchIn(chipText))
         assertTrue("Chip text should be compact (<= 12 chars): $chipText", chipText.length <= 12)
     }
+
+    @Test
+    fun testPromotionMode_matchesPlatformApiAvailability() {
+        assertEquals(
+            LiveUpdatesCompat.PromotionMode.NONE,
+            LiveUpdatesCompat.promotionMode(sdkInt = 35, sdkIntFull = 3500000),
+        )
+        assertEquals(
+            LiveUpdatesCompat.PromotionMode.EXTRAS_FALLBACK,
+            LiveUpdatesCompat.promotionMode(sdkInt = 36, sdkIntFull = 3600000),
+        )
+        assertEquals(
+            LiveUpdatesCompat.PromotionMode.NATIVE_SETTER,
+            LiveUpdatesCompat.promotionMode(sdkInt = 36, sdkIntFull = 3600001),
+        )
+        assertEquals(
+            LiveUpdatesCompat.PromotionMode.NATIVE_SETTER,
+            LiveUpdatesCompat.promotionMode(sdkInt = 37, sdkIntFull = 3700000),
+        )
+    }
 }

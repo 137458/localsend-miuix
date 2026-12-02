@@ -61,4 +61,11 @@ class NotificationPermissionPolicyTest {
             NotificationPermissionPolicy.settingsTarget(promotionAvailable = false, liveUpdatesEnabled = false),
         )
     }
+
+    @Test
+    fun `promoted notifications are supported starting from android 16`() {
+        assertFalse(NotificationPermissionPolicy.supportsPromotedNotifications(sdkInt = 35))
+        assertTrue(NotificationPermissionPolicy.supportsPromotedNotifications(sdkInt = 36))
+        assertTrue(NotificationPermissionPolicy.supportsPromotedNotifications(sdkInt = 37))
+    }
 }

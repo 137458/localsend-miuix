@@ -6,6 +6,7 @@ package org.localsend.miuix.notification
  */
 object NotificationPermissionPolicy {
     private const val TIRAMISU = 33
+    private const val BAKLAVA = 36
 
     /** 设置页入口点击后的动作。 */
     enum class EntryAction {
@@ -18,12 +19,15 @@ object NotificationPermissionPolicy {
 
     /** 系统通知设置的落点。 */
     enum class SettingsTarget {
-        /** Android 16.1+ 的「允许提升型通知」权限页，只用于开启实时通知。 */
+        /** Android 16+ 的「允许提升型通知」权限页，只用于开启实时通知。 */
         PROMOTION,
 
         /** 应用通知设置页，可查看/修改总开关、横幅、声音、震动与各渠道设置。 */
         APP,
     }
+
+    /** Android 16 (API 36) 起系统提供实时通知（提升型通知）授权与状态查询能力。 */
+    fun supportsPromotedNotifications(sdkInt: Int): Boolean = sdkInt >= BAKLAVA
 
     /**
      * 冷启动是否自动申请 POST_NOTIFICATIONS：只在从未询问过时询问一次。

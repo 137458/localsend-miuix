@@ -48,7 +48,7 @@ object TransferNotifier {
     const val CHANNEL_SERVICE = "localsend_service"
     const val CHANNEL_LIVE = "localsend_live_channel"
 
-    /** Android 16.1+ 的「允许提升型通知」权限页（Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS）。 */
+    /** Android 16+ (API 36+) 的「允许提升型通知」权限页（Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS）。 */
     private const val ACTION_NOTIFICATION_PROMOTION_SETTINGS = "android.settings.APP_NOTIFICATION_PROMOTION_SETTINGS"
 
     const val NOTIF_ID_FOREGROUND_SERVICE = 1001
@@ -210,7 +210,7 @@ object TransferNotifier {
     fun notificationState(context: Context): NotificationState =
         when {
             !isNotificationsEnabled(context) -> NotificationState.DISABLED
-            // 系统没有提升型通知权限页时（Android 16.0 或未开启该特性），
+            // 系统没有提升型通知权限页时（低于 Android 16 或设备未提供该页面），
             // 不存在「实时通知开关」可让用户去开，不能误报未开启。
             isPromotionSettingsAvailable(context) && !canPostLiveUpdates(context) ->
                 NotificationState.LIVE_UPDATES_DISABLED
@@ -218,13 +218,11 @@ object TransferNotifier {
         }
 
     /**
-     * 实时通知是否可发布。低于 Android 16.1 的系统没有提升型 ongoing 能力，
-     * 直接访问相关 API 会抛 NoSuchMethodError（与 [LiveUpdatesCompat] 同一门槛），
-     * 这些系统一律视为可用，避免误导用户去开一个不存在的开关。
+     * 实时通知是否可发布。低于 Android 16 (API 36) 的系统没有提升型 ongoing 能力，
+     * 这些系统一律视为可用，避免误导用户去开一个不存在的开关；API 36.0 起即提供该查询接口。
      */
     fun canPostLiveUpdates(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < 36) return true
-        if (Build.VERSION.SDK_INT_FULL < Build.VERSION_CODES_FULL.BAKLAVA_1) return true
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         return runCatching { nm.canPostPromotedNotifications() }.getOrDefault(true)
     }

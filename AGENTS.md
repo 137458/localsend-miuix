@@ -50,7 +50,7 @@
 
 - 渠道属性创建后不可修改：改音效、震动或重要性必须换新渠道 ID，并在创建后显式删除旧 ID（`localsend_receive_request_v2` 对应的旧渠道 `localsend_receive_request` 每次启动删除）。
 - 悬浮横幅由渠道重要性决定：接收请求固定用 `CHANNEL_RECEIVE_REQUEST`（`IMPORTANCE_HIGH`），进度类通知用低优先级渠道保持静默；`setPriority` 对渠道通知无运行时效果，不要再写。
-- 实时通知与提升型常驻通知统一走 `notification/LiveUpdatesCompat.kt` 的 `SDK_INT` 分派（Android 16 及以上用原生 `Notification.ProgressStyle`，低版本用 `NotificationCompat`），调用点不要自行分支。
+- 实时通知与提升型常驻通知统一走 `notification/LiveUpdatesCompat.kt` 的 `SDK_INT` 分派（Android 16 及以上用原生 `Notification.ProgressStyle`，低版本用 `NotificationCompat`），调用点不要自行分支。`AndroidManifest.xml` 必须保留 `POST_PROMOTED_NOTIFICATIONS`（系统实时通知授权页依赖该声明）；API 36.0 经通知 extras 写入 `android.requestPromotedOngoing`，API 36.1+ 调 `setRequestPromotedOngoing(true)`；`canPostPromotedNotifications()` 从 API 36.0 即存在。
 - `POST_NOTIFICATIONS` 只在首次启动询问一次并写 `PreferenceKeys.KEY_NOTIFICATION_ASKED`；其余场景由设置页入口按 `notification/NotificationPermissionPolicy.kt` 的三态返回「再问一次」或「直达系统设置」，该对象必须保持无 Android 依赖的纯函数，由 `NotificationPermissionPolicyTest` 覆盖。
 - 通知动作统一走 `notification/TransferActionReceiver.kt` 与 `Constants.kt` 的 `ACTION_*` 常量，不新增隐式广播。
 
