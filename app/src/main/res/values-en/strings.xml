@@ -106,6 +106,9 @@
     <string name="settings_pref_ui_skin_title">Interface Style</string>
     <string name="ui_skin_hyperos">HyperOS</string>
     <string name="ui_skin_coloros">ColorOS</string>
+    <string name="settings_pref_bottom_bar_style_title">Bottom Bar Style</string>
+    <string name="bottom_bar_style_floating">Floating</string>
+    <string name="bottom_bar_style_docked">Docked</string>
     <string name="settings_pref_vibrate_title">Vibration on Finish</string>
     <string name="settings_pref_notifications_title">Notifications &amp; Live Updates</string>
     <string name="settings_pref_notifications_on">On · Tap for system settings</string>

@@ -61,10 +61,12 @@ import org.localsend.miuix.ui.component.AppIcons
 import org.localsend.miuix.ui.component.AppPickerBottomSheet
 import org.localsend.miuix.ui.component.IncomingTransferDialog
 import org.localsend.miuix.ui.component.IosLiquidGlassNavigationBar
+import org.localsend.miuix.ui.component.MiuixDockedNavigationBar
 import org.localsend.miuix.ui.component.PortDialog
 import org.localsend.miuix.ui.component.RenameDeviceDialog
 import org.localsend.miuix.ui.component.SendTextDialog
 import org.localsend.miuix.ui.component.UpdateDialogHost
+import org.localsend.miuix.ui.coui.component.CouiDockedNavigationBar
 import org.localsend.miuix.ui.coui.component.CouiSkinNavigationBar
 import org.localsend.miuix.ui.coui.dialog.CouiAddContentDialog
 import org.localsend.miuix.ui.coui.dialog.CouiAppPickerDialog
@@ -149,6 +151,8 @@ fun App(manager: LocalSendManager) {
         }
     val themeController = remember(colorSchemeMode) { ThemeController(colorSchemeMode) }
     val uiSkin = remember(settings.uiSkinIndex) { UiSkin.fromIndex(settings.uiSkinIndex) }
+    // 底栏样式：0 悬浮（玻璃/胶囊），1 非悬浮（全宽贴底）。非悬浮不创建背景采样层，避免全屏采样空转。
+    val dockedBottomBar = settings.bottomBarStyleIndex == 1
 
     // 2. Horizontal Pager State（支持进程重建时恢复离开时的页面）
     val pagerState =
@@ -404,6 +408,7 @@ fun App(manager: LocalSendManager) {
         val surfaceColor = MiuixTheme.colorScheme.surface
         val backdrop =
             if (uiSkin != UiSkin.COLOROS &&
+                !dockedBottomBar &&
                 org.localsend.miuix.ui.effect
                     .isRuntimeShaderSupported()
             ) {
@@ -447,7 +452,7 @@ fun App(manager: LocalSendManager) {
                             MiuixTheme.colorScheme.background
                         }
                     val couiBackdrop =
-                        if (uiSkin == UiSkin.COLOROS) {
+                        if (uiSkin == UiSkin.COLOROS && !dockedBottomBar) {
                             key(couiPageBackground) {
                                 rememberCouiBackdrop(
                                     diagnosticName = "localsend-main",
@@ -473,36 +478,22 @@ fun App(manager: LocalSendManager) {
                     val mainEntry: @Composable () -> Unit = {
                         Scaffold(
                             bottomBar = {
-                                Box(
-                                    modifier =
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .padding(
-                                                bottom =
-                                                    if (navBarBottomPadding != 0.dp) {
-                                                        8.dp + navBarBottomPadding
-                                                    } else {
-                                                        20.dp
-                                                    },
-                                            ),
-                                    contentAlignment = Alignment.BottomCenter,
+                                CompositionLocalProvider(
+                                    LocalTabGesturePosition provides tabGesturePosition,
                                 ) {
-                                    CompositionLocalProvider(
-                                        LocalTabGesturePosition provides tabGesturePosition,
-                                    ) {
-                                        if (couiBackdrop != null) {
-                                            CouiSkinNavigationBar(
+                                    if (dockedBottomBar) {
+                                        // 非悬浮底栏自行承担系统栏 inset 与全宽背景，外层不再追加外边距
+                                        if (uiSkin == UiSkin.COLOROS) {
+                                            CouiDockedNavigationBar(
                                                 items = couiNavItems,
                                                 selectedIndex = pagerState.currentPage,
                                                 onSelect = selectTab,
-                                                backdrop = couiBackdrop,
                                             )
                                         } else {
-                                            IosLiquidGlassNavigationBar(
+                                            MiuixDockedNavigationBar(
                                                 items = navigationItems,
                                                 selectedIndex = pagerState.currentPage,
                                                 onItemClick = selectTab,
-                                                backdrop = backdrop,
                                                 badge = { index ->
                                                     if (index == MainTabs.HOME && incomingTaskCount > 0) {
                                                         { Badge { Text(incomingTaskCount.toString()) } }
@@ -511,6 +502,44 @@ fun App(manager: LocalSendManager) {
                                                     }
                                                 },
                                             )
+                                        }
+                                    } else {
+                                        Box(
+                                            modifier =
+                                                Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(
+                                                        bottom =
+                                                            if (navBarBottomPadding != 0.dp) {
+                                                                8.dp + navBarBottomPadding
+                                                            } else {
+                                                                20.dp
+                                                            },
+                                                    ),
+                                            contentAlignment = Alignment.BottomCenter,
+                                        ) {
+                                            if (couiBackdrop != null) {
+                                                CouiSkinNavigationBar(
+                                                    items = couiNavItems,
+                                                    selectedIndex = pagerState.currentPage,
+                                                    onSelect = selectTab,
+                                                    backdrop = couiBackdrop,
+                                                )
+                                            } else {
+                                                IosLiquidGlassNavigationBar(
+                                                    items = navigationItems,
+                                                    selectedIndex = pagerState.currentPage,
+                                                    onItemClick = selectTab,
+                                                    backdrop = backdrop,
+                                                    badge = { index ->
+                                                        if (index == MainTabs.HOME && incomingTaskCount > 0) {
+                                                            { Badge { Text(incomingTaskCount.toString()) } }
+                                                        } else {
+                                                            null
+                                                        }
+                                                    },
+                                                )
+                                            }
                                         }
                                     }
                                 }

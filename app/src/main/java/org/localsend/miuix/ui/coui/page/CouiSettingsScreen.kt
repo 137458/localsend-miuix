@@ -113,6 +113,12 @@ fun CouiSettingsScreen(
             stringResource(R.string.ui_skin_coloros),
         )
 
+    val bottomBarStyleOptions =
+        listOf(
+            stringResource(R.string.bottom_bar_style_floating),
+            stringResource(R.string.bottom_bar_style_docked),
+        )
+
     val languageSettings =
         remember {
             listOf(AppLanguage.SETTING_SYSTEM, AppLanguage.SETTING_ZH, AppLanguage.SETTING_EN)
@@ -227,6 +233,14 @@ fun CouiSettingsScreen(
                         options = uiSkinOptions.mapIndexed { index, label -> index to label },
                         current = settings.uiSkinIndex,
                         onSelect = { index -> manager.updateSettings { it.copy(uiSkinIndex = index) } },
+                    )
+                    Divider()
+                    CouiChoiceRow(
+                        title = stringResource(R.string.settings_pref_bottom_bar_style_title),
+                        value = bottomBarStyleOptions.getOrElse(settings.bottomBarStyleIndex) { bottomBarStyleOptions[0] },
+                        options = bottomBarStyleOptions.mapIndexed { index, label -> index to label },
+                        current = settings.bottomBarStyleIndex,
+                        onSelect = { index -> manager.updateSettings { it.copy(bottomBarStyleIndex = index) } },
                     )
                     Divider()
                     CouiSwitchRow(

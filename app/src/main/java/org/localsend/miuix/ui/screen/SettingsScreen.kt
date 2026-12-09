@@ -104,6 +104,12 @@ fun SettingsScreen(
             stringResource(R.string.ui_skin_coloros),
         )
 
+    val bottomBarStyleOptions =
+        listOf(
+            stringResource(R.string.bottom_bar_style_floating),
+            stringResource(R.string.bottom_bar_style_docked),
+        )
+
     val languageSettings =
         remember {
             listOf(AppLanguage.SETTING_SYSTEM, AppLanguage.SETTING_ZH, AppLanguage.SETTING_EN)
@@ -227,6 +233,14 @@ fun SettingsScreen(
                             selectedIndex = settings.uiSkinIndex,
                             onSelectedIndexChange = { index ->
                                 manager.updateSettings { it.copy(uiSkinIndex = index) }
+                            },
+                        )
+                        WindowDropdownPreference(
+                            title = stringResource(R.string.settings_pref_bottom_bar_style_title),
+                            items = bottomBarStyleOptions,
+                            selectedIndex = settings.bottomBarStyleIndex,
+                            onSelectedIndexChange = { index ->
+                                manager.updateSettings { it.copy(bottomBarStyleIndex = index) }
                             },
                         )
                         SwitchPreference(

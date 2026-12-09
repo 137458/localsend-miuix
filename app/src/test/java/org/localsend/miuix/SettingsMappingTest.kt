@@ -110,6 +110,16 @@ class SettingsMappingTest {
         assertEquals("", settings.networkBlacklist)
         assertEquals(5, settings.discoveryTimeout)
         assertEquals("224.0.0.167", settings.multicastGroup)
+        assertEquals(0, settings.bottomBarStyleIndex)
+    }
+
+    @Test
+    fun persistSettingsRoundTripsBottomBarStyle() {
+        val prefs = FakeSharedPreferences()
+        val settings = AppSettings(bottomBarStyleIndex = 1)
+        persistSettingsTo(prefs, settings)
+        val loaded = loadSettings(prefs, alias = settings.alias, defaultDownloadPath = "/tmp")
+        assertEquals(1, loaded.bottomBarStyleIndex)
     }
 
     @Test

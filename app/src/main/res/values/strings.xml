@@ -106,6 +106,9 @@
     <string name="settings_pref_ui_skin_title">界面风格</string>
     <string name="ui_skin_hyperos">HyperOS</string>
     <string name="ui_skin_coloros">ColorOS</string>
+    <string name="settings_pref_bottom_bar_style_title">底栏样式</string>
+    <string name="bottom_bar_style_floating">悬浮</string>
+    <string name="bottom_bar_style_docked">非悬浮</string>
     <string name="settings_pref_vibrate_title">传输完成震动反馈</string>
     <string name="settings_pref_notifications_title">通知与实时通知</string>
     <string name="settings_pref_notifications_on">已开启 · 点击进入系统设置</string>

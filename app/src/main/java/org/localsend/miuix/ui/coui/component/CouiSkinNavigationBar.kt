@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -36,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import com.itos.coui.backdrop.CouiBackdrop
 import com.itos.coui.effect.CouiFloatingRenderer
 import com.itos.coui.effect.couiButtonFeedback
+import com.itos.coui.layout.Divider
 import com.itos.coui.navigation.CouiNavigationItem
 import com.itos.coui.navigation.NavigationBar
 import com.itos.coui.shape.CouiCapsuleShape
@@ -166,6 +168,89 @@ private fun CouiPlainNavigationBar(
                         modifier = Modifier.fillMaxSize().padding(top = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Top,
+                    ) {
+                        Icon(
+                            imageVector = if (isSelected) item.selectedIcon else item.icon,
+                            contentDescription = null,
+                            tint = contentColor,
+                            modifier = Modifier.size(24.dp),
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        BasicText(
+                            text = item.title,
+                            style =
+                                TextStyle(
+                                    color = contentColor,
+                                    fontSize = 10.sp,
+                                    lineHeight = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * ColorOS 非悬浮底栏：全宽贴底、顶部分隔线与系统安全区由本组件承担，不参与玻璃背景采样。
+ *
+ * 选中项用强调色、未选中项用次级文本色；库没有非悬浮底栏原语，因此用平台基础布局
+ * 与库的按压反馈、Tab 选择语义组合出与 coUI 一致的平面底栏。
+ */
+@Composable
+internal fun CouiDockedNavigationBar(
+    items: List<CouiNavigationItem>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = CouiTheme.colorScheme
+    val dark = CouiTheme.isDark
+    val selectedColor = scheme.accentOnSurface
+    val unselectedColor = scheme.onSurfaceVariant
+
+    Column(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .background(scheme.surface)
+                .windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
+                ),
+    ) {
+        Divider()
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .height(56.dp)
+                    .selectableGroup(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            items.forEachIndexed { index, item ->
+                val isSelected = index == selectedIndex
+                val contentColor = if (isSelected) selectedColor else unselectedColor
+                val interactionSource = remember { MutableInteractionSource() }
+                Box(
+                    modifier =
+                        Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .couiButtonFeedback(dark = dark, interactionSource = interactionSource)
+                            .couiSelectableTab(
+                                selected = isSelected,
+                                interactionSource = interactionSource,
+                                onSelect = { onSelect(index) },
+                            ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
                     ) {
                         Icon(
                             imageVector = if (isSelected) item.selectedIcon else item.icon,
