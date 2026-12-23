@@ -64,6 +64,7 @@ import org.localsend.miuix.network.WebShareHtmlRenderer
 import org.localsend.miuix.notification.TransferNotifier
 import org.localsend.miuix.transfer.TransferOutcome
 import org.localsend.miuix.transfer.cumulativeAverageSpeed
+import org.localsend.miuix.transfer.pendingFilesAfterSend
 import org.localsend.miuix.updates.UpdateDomain
 import org.localsend.miuix.util.AutoFinishPolicy
 import java.io.File
@@ -870,6 +871,9 @@ class LocalSendManager(
                     } else {
                         list + snapshot
                     }
+                }
+                if (!session.isIncoming) {
+                    _selectedFiles.update { pendingFilesAfterSend(it, snapshot.files) }
                 }
 
                 // 处理文本接收与反馈
