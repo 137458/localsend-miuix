@@ -52,6 +52,7 @@ import org.localsend.miuix.R
 import org.localsend.miuix.manager.LocalSendManager
 import org.localsend.miuix.manager.UpdateCheckResult
 import org.localsend.miuix.manager.UpdateManager
+import org.localsend.miuix.model.BottomBarStyle
 import org.localsend.miuix.model.FileItem
 import org.localsend.miuix.model.MainTabs
 import org.localsend.miuix.model.TransferStatus
@@ -151,8 +152,9 @@ fun App(manager: LocalSendManager) {
         }
     val themeController = remember(colorSchemeMode) { ThemeController(colorSchemeMode) }
     val uiSkin = remember(settings.uiSkinIndex) { UiSkin.fromIndex(settings.uiSkinIndex) }
-    // 底栏样式：0 悬浮（玻璃/胶囊），1 非悬浮（全宽贴底）。非悬浮不创建背景采样层，避免全屏采样空转。
-    val dockedBottomBar = settings.bottomBarStyleIndex == 1
+    val bottomBarStyle = remember(settings.bottomBarStyleIndex) { BottomBarStyle.fromIndex(settings.bottomBarStyleIndex) }
+    // 非悬浮不创建背景采样层，避免全屏采样空转。
+    val dockedBottomBar = bottomBarStyle == BottomBarStyle.DOCKED
 
     // 2. Horizontal Pager State（支持进程重建时恢复离开时的页面）
     val pagerState =

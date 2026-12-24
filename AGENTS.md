@@ -41,7 +41,7 @@
 
 - 新安装默认启用 HTTPS（`AppSettings.useHttps = true`）。服务端按协议分流：纯 HTTP 用 CIO，HTTPS 用 Netty，原因是 CIO 服务端不支持 TLS。
 - 证书在启动时生成并持久化，有效期 10 年。本机指纹即证书 SHA-256，发送方向按对端指纹固定校验。
-- `network/SslHelper.kt` 只在 `TlsStore.getKeyManagers()` 非空后缓存客户端 `SSLContext`。提前缓存会冻结空密钥管理器，导致后续客户端证书失效。
+- `network/SslHelper.kt` 只在 `TlsStore.getKeyManagers()` 非空后缓存客户端 `SSLContext` 与 `SSLSocketFactory`。提前缓存会冻结空密钥管理器，导致后续客户端证书失效。
 - 服务端启动失败时监听端口状态归零。证书重生成与服务端重启共用同一互斥锁。
 
 ## 传输与吞吐
@@ -58,7 +58,7 @@
 - 悬浮横幅由渠道重要性决定。接收请求固定用 `CHANNEL_RECEIVE_REQUEST`（`IMPORTANCE_HIGH`），进度类通知用低优先级渠道保持静默。`setPriority` 对渠道通知无运行时效果。
 - 实时通知与提升型常驻通知统一走 `notification/LiveUpdatesCompat.kt` 的 `SDK_INT` 分派：Android 16 及以上用原生 `Notification.ProgressStyle`，低版本用 `NotificationCompat`。调用点直接用该入口，不自行分支。
 - `AndroidManifest.xml` 保留 `POST_PROMOTED_NOTIFICATIONS`，系统实时通知授权页依赖该声明。API 36.0 经通知 extras 写入 `android.requestPromotedOngoing`，API 36.1 及以上调用 `setRequestPromotedOngoing(true)`。`canPostPromotedNotifications()` 从 API 36.0 起可用。
-- `POST_NOTIFICATIONS` 只在首次启动询问一次，并写 `PreferenceKeys.KEY_NOTIFICATION_ASKED`。其余场景由设置页入口经 `notification/NotificationPermissionPolicy.kt` 的三态结果，返回「再问一次」或「直达系统设置」。该对象保持无 Android 依赖的纯函数，由 `NotificationPermissionPolicyTest` 覆盖。
+- `POST_NOTIFICATIONS` 只在首次启动询问一次，并写 `PreferenceKeys.KEY_NOTIFICATION_ASKED`。其余场景由设置页入口经 `notification/NotificationPermissionPolicy.kt` 判定返回「再问一次」或「直达系统设置」，并在总通知已开启且系统提供权限页时直达实时通知页。该对象保持无 Android 依赖的纯函数，由 `NotificationPermissionPolicyTest` 覆盖。
 - 通知动作统一走 `notification/TransferActionReceiver.kt` 与 `core/Constants.kt` 中 `AppActions` 的 `ACTION_*` 常量，隐式广播不再新增。
 
 ## UI 与皮肤
@@ -72,7 +72,7 @@
 当前依赖 `com.github.itoseo.coui-kit:coui:0.0.1-alpha22`，库中部分原语要求 API 34，模块 `minSdk = 31`。处理方式固定为「`SDK_INT` 分派 + 同文件低版本平替」，不为使用库抬高 `minSdk`。
 
 - TopAppBar 按钮组（`ui/coui/component/CouiCommonComponents.kt`，`COUI_TOP_BAR_BUTTON_MIN_SDK = 34`）：API 34 及以上用 `TopAppBarButtonGroup` 与 `TopAppBarButton`，低版本用 `CouiIconAction` 与紧凑 `Row`。
-- 导航栏（`ui/coui/component/CouiSkinNavigationBar.kt`，`COUI_FLOATING_NAV_BAR_MIN_SDK = 34`）：API 34 及以上用库 `NavigationBar`，低版本用同文件 `CouiPlainNavigationBar`。
+- 导航栏（`ui/coui/component/CouiSkinNavigationBar.kt`，`COUI_FLOATING_NAV_BAR_MIN_SDK = 34`）：悬浮样式在 API 34 及以上用库 `NavigationBar`，低版本用同文件 `CouiPlainNavigationBar`；库无非悬浮底栏原语，非悬浮样式统一用同文件 `CouiDockedNavigationBar`。
 - 分段控件（`ui/coui/page/CouiHistoryScreen.kt`，`COUI_SEGMENTED_CONTROL_MIN_SDK = 34`）：API 34 及以上用 `SegmentedControl`，低版本用 `CouiPlainFilterTabs`。
 - 命中区：库原语视觉尺寸小于触控目标。图标按钮统一用 `CouiMinTouchTargetSize = 48.dp` 与 `Modifier.couiMinTouchTarget()`，视觉圆钮 40 dp，命中区 48 dp。
 - 数量角标：库没有 Badge 原语，角标自绘，统一用 `CouiCountBadge`、`CouiBadgedIcon`、`CouiIncomingBadgeAction`。语义色走 accent，危险红只用于危险操作。

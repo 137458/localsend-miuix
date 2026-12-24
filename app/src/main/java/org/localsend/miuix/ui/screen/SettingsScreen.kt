@@ -29,6 +29,7 @@ import org.localsend.miuix.R
 import org.localsend.miuix.core.ExternalLinks
 import org.localsend.miuix.manager.LocalSendManager
 import org.localsend.miuix.manager.UpdateManager
+import org.localsend.miuix.model.BottomBarStyle
 import org.localsend.miuix.model.DeviceType
 import org.localsend.miuix.notification.TransferNotifier
 import org.localsend.miuix.ui.MainActivity
@@ -238,7 +239,7 @@ fun SettingsScreen(
                         WindowDropdownPreference(
                             title = stringResource(R.string.settings_pref_bottom_bar_style_title),
                             items = bottomBarStyleOptions,
-                            selectedIndex = settings.bottomBarStyleIndex,
+                            selectedIndex = BottomBarStyle.fromIndex(settings.bottomBarStyleIndex).ordinal,
                             onSelectedIndexChange = { index ->
                                 manager.updateSettings { it.copy(bottomBarStyleIndex = index) }
                             },

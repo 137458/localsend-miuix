@@ -5,6 +5,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.localsend.miuix.model.AppSettings
+import org.localsend.miuix.model.BottomBarStyle
 
 class AppSettingsTest {
     @Test
@@ -28,5 +29,14 @@ class AppSettingsTest {
         assertEquals(false, updated.autoCheckUpdate)
         assertEquals("v1.2.3", updated.ignoredVersion)
         assertEquals(false, updated.isOs3Effect)
+    }
+
+    @Test
+    fun testBottomBarStyleFromIndexFallsBackToFloatingOnOutOfRange() {
+        assertEquals(BottomBarStyle.FLOATING, BottomBarStyle.fromIndex(0))
+        assertEquals(BottomBarStyle.DOCKED, BottomBarStyle.fromIndex(1))
+        assertEquals(BottomBarStyle.FLOATING, BottomBarStyle.fromIndex(-1))
+        assertEquals(BottomBarStyle.FLOATING, BottomBarStyle.fromIndex(2))
+        assertEquals(BottomBarStyle.FLOATING, BottomBarStyle.fromIndex(99))
     }
 }
