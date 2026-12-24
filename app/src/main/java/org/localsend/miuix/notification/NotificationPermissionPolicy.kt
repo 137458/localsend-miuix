@@ -6,7 +6,7 @@ package org.localsend.miuix.notification
  */
 object NotificationPermissionPolicy {
     private const val TIRAMISU = 33
-    private const val BAKLAVA = 36
+    const val PROMOTED_NOTIFICATIONS_MIN_SDK = 36
 
     /** 设置页入口点击后的动作。 */
     enum class EntryAction {
@@ -27,7 +27,7 @@ object NotificationPermissionPolicy {
     }
 
     /** Android 16 (API 36) 起系统提供实时通知（提升型通知）授权与状态查询能力。 */
-    fun supportsPromotedNotifications(sdkInt: Int): Boolean = sdkInt >= BAKLAVA
+    fun supportsPromotedNotifications(sdkInt: Int): Boolean = sdkInt >= PROMOTED_NOTIFICATIONS_MIN_SDK
 
     /**
      * 冷启动是否自动申请 POST_NOTIFICATIONS：只在从未询问过时询问一次。
@@ -56,12 +56,18 @@ object NotificationPermissionPolicy {
         }
 
     /**
-     * 决定点击入口后进入哪个系统页面：只有系统确实提供提升型通知权限页、
+     * 决定点击入口后进入哪个系统页面：只有应用总通知已开启、系统确实提供提升型通知权限页、
      * 且实时通知尚未开启时，才直达该页；其余情况进入应用通知设置页，
-     * 因为横幅、声音、震动都在那里调整。
+     * 避免总开关关闭或永久拒权时误跳实时通知子页。
      */
     fun settingsTarget(
+        notificationsEnabled: Boolean,
         promotionAvailable: Boolean,
         liveUpdatesEnabled: Boolean,
-    ): SettingsTarget = if (promotionAvailable && !liveUpdatesEnabled) SettingsTarget.PROMOTION else SettingsTarget.APP
+    ): SettingsTarget =
+        if (notificationsEnabled && promotionAvailable && !liveUpdatesEnabled) {
+            SettingsTarget.PROMOTION
+        } else {
+            SettingsTarget.APP
+        }
 }

@@ -47,18 +47,38 @@ class NotificationPermissionPolicyTest {
     }
 
     @Test
-    fun `settings entry targets the promotion page only when live updates are off and the page exists`() {
+    fun `settings entry targets the promotion page only when notifications and page are enabled and live updates are off`() {
         assertEquals(
             SettingsTarget.PROMOTION,
-            NotificationPermissionPolicy.settingsTarget(promotionAvailable = true, liveUpdatesEnabled = false),
+            NotificationPermissionPolicy.settingsTarget(
+                notificationsEnabled = true,
+                promotionAvailable = true,
+                liveUpdatesEnabled = false,
+            ),
         )
         assertEquals(
             SettingsTarget.APP,
-            NotificationPermissionPolicy.settingsTarget(promotionAvailable = true, liveUpdatesEnabled = true),
+            NotificationPermissionPolicy.settingsTarget(
+                notificationsEnabled = false,
+                promotionAvailable = true,
+                liveUpdatesEnabled = false,
+            ),
         )
         assertEquals(
             SettingsTarget.APP,
-            NotificationPermissionPolicy.settingsTarget(promotionAvailable = false, liveUpdatesEnabled = false),
+            NotificationPermissionPolicy.settingsTarget(
+                notificationsEnabled = true,
+                promotionAvailable = true,
+                liveUpdatesEnabled = true,
+            ),
+        )
+        assertEquals(
+            SettingsTarget.APP,
+            NotificationPermissionPolicy.settingsTarget(
+                notificationsEnabled = true,
+                promotionAvailable = false,
+                liveUpdatesEnabled = false,
+            ),
         )
     }
 

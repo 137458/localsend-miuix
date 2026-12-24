@@ -222,14 +222,14 @@ object TransferNotifier {
      * 这些系统一律视为可用，避免误导用户去开一个不存在的开关；API 36.0 起即提供该查询接口。
      */
     fun canPostLiveUpdates(context: Context): Boolean {
-        if (Build.VERSION.SDK_INT < 36) return true
+        if (Build.VERSION.SDK_INT < NotificationPermissionPolicy.PROMOTED_NOTIFICATIONS_MIN_SDK) return true
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         return runCatching { nm.canPostPromotedNotifications() }.getOrDefault(true)
     }
 
     /** 系统是否提供「允许提升型通知」权限页；部分设备即使版本达标也没有该页，需自行校验。 */
     private fun isPromotionSettingsAvailable(context: Context): Boolean {
-        if (Build.VERSION.SDK_INT < 36) return false
+        if (!NotificationPermissionPolicy.supportsPromotedNotifications(Build.VERSION.SDK_INT)) return false
         return runCatching {
             Intent(ACTION_NOTIFICATION_PROMOTION_SETTINGS)
                 .resolveActivity(context.packageManager) != null
@@ -242,6 +242,7 @@ object TransferNotifier {
     fun openNotificationSettings(context: Context) {
         val target =
             NotificationPermissionPolicy.settingsTarget(
+                notificationsEnabled = isNotificationsEnabled(context),
                 promotionAvailable = isPromotionSettingsAvailable(context),
                 liveUpdatesEnabled = canPostLiveUpdates(context),
             )
