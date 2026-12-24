@@ -52,6 +52,17 @@ object TlsStore {
         }
     }
 
+    /** 仅单元测试用：恢复未初始化状态，以验证证书初始化前后的 TLS 缓存行为。 */
+    @Synchronized
+    internal fun clearForTest() {
+        appContext = null
+        cachedFingerprint = null
+        cachedKeyStore = null
+        cachedKeyManagers = null
+        FingerprintTrust.resetSslContext()
+        SslHelper.resetSslContext()
+    }
+
     private fun resolveContext(context: Context?): Context =
         context?.applicationContext ?: appContext
             ?: throw IllegalStateException("TlsStore context not initialized. Call TlsStore.init(context) first.")

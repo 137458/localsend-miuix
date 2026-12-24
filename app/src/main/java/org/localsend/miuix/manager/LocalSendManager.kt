@@ -571,7 +571,17 @@ class LocalSendManager(
         syncForegroundServiceState(_activeSessions.value.size)
 
         scope.launch(Dispatchers.IO) {
-            FingerprintTrust.pin(targetDevice.fingerprint)
+            val effectiveTarget =
+                resolveFavoriteSendTarget(
+                    targetDevice = targetDevice,
+                    isOnline = _nearbyDevices.value.any { it.matches(targetDevice) },
+                    isFavorite = isFavorite(targetDevice),
+                    probeDevice = { ip, port -> probeAndTrustDevice(ip = ip, port = port, timeoutMs = 2_000) },
+                )
+            if (effectiveTarget != targetDevice) {
+                upsertDevice(effectiveTarget)
+            }
+            FingerprintTrust.pin(effectiveTarget.fingerprint)
             try {
                 if (canceledSessionIds.contains(sessionId)) {
                     session.status = TransferStatus.Canceled
@@ -579,13 +589,13 @@ class LocalSendManager(
                     updateSessionState(session)
                     return@launch
                 }
-                val deviceKey = targetDevice.fingerprint.ifEmpty { targetDevice.ip }
+                val deviceKey = effectiveTarget.fingerprint.ifEmpty { effectiveTarget.ip }
                 var currentPin = targetDevicePins[deviceKey]
                 // 握手不再等待预热：只有门槛内（≤3 份、单份 ≤2 MB）的条目会声明 sha256，
                 // prepareUpload 内即时补算，大文件不会被整文件预读
                 var prepResult =
                     client.prepareUpload(
-                        targetDevice,
+                        effectiveTarget,
                         filesToSend,
                         targetPin = currentPin,
                         shouldCancel = { canceledSessionIds.contains(sessionId) },
@@ -595,7 +605,7 @@ class LocalSendManager(
                     _pendingTargetPinPrompt.value =
                         PinPromptRequest(
                             sessionId = sessionId,
-                            device = targetDevice,
+                            device = effectiveTarget,
                             onPinEntered = { pin ->
                                 deferred.complete(pin)
                                 _pendingTargetPinPrompt.value = null
@@ -610,7 +620,7 @@ class LocalSendManager(
                         targetDevicePins[deviceKey] = enteredPin
                         prepResult =
                             client.prepareUpload(
-                                targetDevice,
+                                effectiveTarget,
                                 filesToSend,
                                 targetPin = enteredPin,
                                 shouldCancel = { canceledSessionIds.contains(sessionId) },
@@ -635,7 +645,7 @@ class LocalSendManager(
                     remoteSessionIds[sessionId] = remoteSessionId
                 }
 
-                if (activeDevice.ip != targetDevice.ip) {
+                if (activeDevice.ip != effectiveTarget.ip) {
                     upsertDevice(activeDevice)
                 }
 
@@ -775,7 +785,7 @@ class LocalSendManager(
                 }
                 updateSessionState(session)
             } finally {
-                FingerprintTrust.unpin(targetDevice.fingerprint)
+                FingerprintTrust.unpin(effectiveTarget.fingerprint)
             }
         }
     }
@@ -1143,12 +1153,18 @@ class LocalSendManager(
             }
         }
 
-    /** 重新生成自签名安全证书（HTTPS 模式）。 */
+    /** 重新生成自签名安全证书（HTTPS 模式）。与服务端重启共用互斥锁，避免证书写入与重启竞态。 */
     fun regenerateCertificate() {
+        if (_settings.value.useHttps && hasActiveIncomingTransfer()) {
+            _sessionMessage.value = context.getString(R.string.msg_busy_cannot_change_network)
+            return
+        }
         scope.launch(Dispatchers.IO) {
-            TlsStore.regenerateKeyStore(context)
-            if (_settings.value.useHttps) {
-                restartServerAndSyncPort(notifyUser = false)
+            serverRestartMutex.withLock {
+                TlsStore.regenerateKeyStore(context)
+                if (_settings.value.useHttps) {
+                    restartServerLocked(notifyUser = false)
+                }
             }
             withContext(Dispatchers.Main) {
                 _sessionMessage.value = context.getString(R.string.msg_certificate_regenerated)
@@ -1208,11 +1224,16 @@ class LocalSendManager(
      */
     private suspend fun restartServerAndSyncPort(notifyUser: Boolean) =
         serverRestartMutex.withLock {
-            server.stop()
-            server.start()
-            syncBoundPortFromServer(notifyUser)
-            discoveryService.sendAnnouncement()
+            restartServerLocked(notifyUser)
         }
+
+    /** 调用方须已持有 [serverRestartMutex]。 */
+    private suspend fun restartServerLocked(notifyUser: Boolean) {
+        server.stop()
+        server.start()
+        syncBoundPortFromServer(notifyUser)
+        discoveryService.sendAnnouncement()
+    }
 
     /**
      * 正在接收时重启服务端会丢弃会话并中断对方上传，故此时拒绝修改端口与 HTTPS 开关。
@@ -1229,7 +1250,10 @@ class LocalSendManager(
      */
     private fun syncBoundPortFromServer(notifyUser: Boolean = false) {
         val boundPort = server.getBoundPort()
-        if (boundPort <= 0) return
+        if (boundPort <= 0) {
+            _serverPort.value = 0
+            return
+        }
         _serverPort.value = boundPort
         val requestedPort = _settings.value.port
         if (boundPort == requestedPort) {
@@ -1301,4 +1325,20 @@ internal fun resolveResendTarget(
             protocol = "http",
             ip = item.deviceIp,
         )
+}
+
+/**
+ * 解析发送前离线收藏设备的最新连接信息：仅当目标是未在线的已收藏设备且具备 IP/端口时，
+ * 通过 `/info` 探查其最新协议与证书指纹，探测失败则保留原收藏记录。
+ */
+internal fun resolveFavoriteSendTarget(
+    targetDevice: Device,
+    isOnline: Boolean,
+    isFavorite: Boolean,
+    probeDevice: (ip: String, port: Int) -> Device?,
+): Device {
+    if (isOnline || !isFavorite || targetDevice.ip.isBlank() || targetDevice.port <= 0) {
+        return targetDevice
+    }
+    return probeDevice(targetDevice.ip, targetDevice.port) ?: targetDevice
 }

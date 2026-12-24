@@ -73,7 +73,10 @@ object SslHelper {
             synchronized(this) {
                 customSslSocketFactory?.let { return it }
                 val factory = sslContext.socketFactory
-                customSslSocketFactory = factory
+                // 仅在 sslContext 已携带客户端证书并缓存时同步缓存工厂，避免冻结空密钥管理器
+                if (customSslContext != null) {
+                    customSslSocketFactory = factory
+                }
                 return factory
             }
         }
@@ -183,7 +186,10 @@ object FingerprintTrust {
             synchronized(this) {
                 customPinnedSslSocketFactory?.let { return it }
                 val factory = pinnedSslContext.socketFactory
-                customPinnedSslSocketFactory = factory
+                // 仅在 pinnedSslContext 已携带客户端证书并缓存时同步缓存工厂，避免冻结空密钥管理器
+                if (customPinnedSslContext != null) {
+                    customPinnedSslSocketFactory = factory
+                }
                 return factory
             }
         }

@@ -13,6 +13,8 @@ import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -20,6 +22,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.localsend.miuix.core.AppJson
 import org.localsend.miuix.core.LocalSendRoutes
+import org.localsend.miuix.manager.resolveFavoriteSendTarget
 import org.localsend.miuix.manager.resolveResendTarget
 import org.localsend.miuix.model.Device
 import org.localsend.miuix.model.DeviceType
@@ -335,6 +338,75 @@ class LocalSendHttpsTransferTest {
         val fallback = resolveResendTarget(history, null, null) { _, _ -> null }
         assertEquals("http", fallback.protocol)
         assertEquals("", fallback.fingerprint)
+    }
+
+    @Test
+    fun sslSocketFactoriesDoNotFreezeBeforeTlsStoreInit() {
+        TlsStore.clearForTest()
+        val preInitFactory = SslHelper.sslSocketFactory
+        val preInitPinnedFactory = FingerprintTrust.pinnedSslSocketFactory
+
+        TlsStore.init(context)
+        val initializedFactory = SslHelper.sslSocketFactory
+        val initializedPinnedFactory = FingerprintTrust.pinnedSslSocketFactory
+
+        assertNotSame(
+            "SslHelper.sslSocketFactory must not freeze a keyless factory before TlsStore.init",
+            preInitFactory,
+            initializedFactory,
+        )
+        assertNotSame(
+            "FingerprintTrust.pinnedSslSocketFactory must not freeze a keyless factory before TlsStore.init",
+            preInitPinnedFactory,
+            initializedPinnedFactory,
+        )
+        assertSame(initializedFactory, SslHelper.sslSocketFactory)
+        assertSame(initializedPinnedFactory, FingerprintTrust.pinnedSslSocketFactory)
+    }
+
+    @Test
+    fun resolveFavoriteSendTargetProbesOfflineFavoriteAndSkipsOnlineOrNonFavorite() {
+        val staleFavorite = Device(alias = "Peer", fingerprint = "old-fp", port = 53317, protocol = "http", ip = "192.168.1.90")
+        val probedHttps = Device(alias = "Peer", fingerprint = "new-fp", port = 53317, protocol = "https", ip = "192.168.1.90")
+
+        // 1. 离线收藏设备应触发实时探测并升级到最新协议与指纹
+        val upgraded =
+            resolveFavoriteSendTarget(
+                targetDevice = staleFavorite,
+                isOnline = false,
+                isFavorite = true,
+                probeDevice = { _, _ -> probedHttps },
+            )
+        assertEquals(probedHttps, upgraded)
+
+        // 2. 离线收藏探测失败时保留原收藏记录
+        val keptOnFailure =
+            resolveFavoriteSendTarget(
+                targetDevice = staleFavorite,
+                isOnline = false,
+                isFavorite = true,
+                probeDevice = { _, _ -> null },
+            )
+        assertEquals(staleFavorite, keptOnFailure)
+
+        // 3. 已在线收藏设备或非收藏设备不额外探测
+        val onlineKept =
+            resolveFavoriteSendTarget(
+                targetDevice = staleFavorite,
+                isOnline = true,
+                isFavorite = true,
+                probeDevice = { _, _ -> error("online device should not be re-probed") },
+            )
+        assertEquals(staleFavorite, onlineKept)
+
+        val nonFavoriteKept =
+            resolveFavoriteSendTarget(
+                targetDevice = staleFavorite,
+                isOnline = false,
+                isFavorite = false,
+                probeDevice = { _, _ -> error("non-favorite device should not be probed here") },
+            )
+        assertEquals(staleFavorite, nonFavoriteKept)
     }
 
     @Test
