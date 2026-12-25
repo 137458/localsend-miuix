@@ -32,6 +32,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -82,6 +83,7 @@ import org.localsend.miuix.ui.coui.component.couiSelectableTab
 import org.localsend.miuix.ui.coui.dialog.CouiAlertDialog
 import org.localsend.miuix.ui.coui.dialog.CouiHistoryDetailDialog
 import org.localsend.miuix.ui.coui.theme.couiDangerColor
+import org.localsend.miuix.ui.util.HistoryScrollPolicy
 import org.localsend.miuix.ui.util.openDownloadFolder
 import org.localsend.miuix.ui.util.rememberUiTimeText
 import top.yukonga.miuix.kmp.basic.Icon
@@ -102,6 +104,7 @@ fun CouiHistoryScreen(
     onOpenHome: () -> Unit,
     incomingTaskCount: Int = 0,
     onOpenIncoming: () -> Unit = onOpenHome,
+    isActive: Boolean = true,
 ) {
     val context = LocalContext.current
     val history by manager.transferHistory.collectAsStateWithLifecycle()
@@ -134,8 +137,50 @@ fun CouiHistoryScreen(
 
     val listState = rememberLazyListState()
     val canScrollBackward = remember(listState) { derivedStateOf { listState.canScrollBackward } }
+    var topBarResetKey by remember { mutableIntStateOf(0) }
     val scrollBehavior =
-        CouiTopAppBarDefaults.exitUntilCollapsedScrollBehavior(canScroll = { canScrollBackward.value })
+        key(topBarResetKey) {
+            CouiTopAppBarDefaults.exitUntilCollapsedScrollBehavior(canScroll = { canScrollBackward.value })
+        }
+    val currentScrollBehavior by rememberUpdatedState(scrollBehavior)
+    val currentIds = remember(filteredHistory) { filteredHistory.map { it.id } }
+    val currentIsActive by rememberUpdatedState(isActive)
+    var previousTopId by rememberSaveable { mutableStateOf<String?>(null) }
+    var previousFilterIndex by rememberSaveable { mutableIntStateOf(selectedFilterIndex) }
+
+    suspend fun resetToTop() {
+        listState.scrollToItem(0)
+        // CouiCollapsingAppBarState 未暴露公开 offset setter，仅在已折叠时重建以恢复展开态，避免无谓重建
+        if (currentScrollBehavior.state.collapsedFraction > 0f) {
+            topBarResetKey++
+        }
+    }
+
+    // 离开历史页（HorizontalPager 保活）后在屏外复位到顶部与顶栏展开态，避免下次切回仍停在旧位置
+    LaunchedEffect(isActive) {
+        if (!isActive) {
+            resetToTop()
+        }
+    }
+
+    // 切换筛选或列表头部插入/异步加载完成时归位顶部，避免 LazyColumn 按旧首项 key 把最新记录顶出视口
+    LaunchedEffect(selectedFilterIndex, currentIds) {
+        val filterChanged = previousFilterIndex != selectedFilterIndex
+        previousFilterIndex = selectedFilterIndex
+        val shouldReset =
+            filterChanged ||
+                HistoryScrollPolicy.shouldResetToTop(
+                    isActive = currentIsActive,
+                    previousTopId = previousTopId,
+                    currentIds = currentIds,
+                    firstVisibleItemIndex = listState.firstVisibleItemIndex,
+                    firstVisibleItemScrollOffset = listState.firstVisibleItemScrollOffset,
+                )
+        previousTopId = currentIds.firstOrNull()
+        if (shouldReset) {
+            resetToTop()
+        }
+    }
     val density = LocalDensity.current
     // 筛选胶囊凝光采样源：带页面底色绘制，避免滚动卡片之间透明像素在玻璃边缘产生暗框；主题切换时随底色重建
     val filterBackdrop =

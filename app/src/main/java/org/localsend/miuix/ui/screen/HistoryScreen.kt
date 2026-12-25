@@ -20,12 +20,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +56,7 @@ import org.localsend.miuix.ui.component.HistoryDetailDialog
 import org.localsend.miuix.ui.component.LiquidGlassSegmentedBar
 import org.localsend.miuix.ui.component.blurBackdropSource
 import org.localsend.miuix.ui.component.rememberBlurBackdrop
+import org.localsend.miuix.ui.util.HistoryScrollPolicy
 import org.localsend.miuix.ui.util.openDownloadFolder
 import org.localsend.miuix.ui.util.rememberUiTimeText
 import top.yukonga.miuix.kmp.basic.Button
@@ -76,16 +81,18 @@ fun HistoryScreen(
     manager: LocalSendManager,
     contentPadding: PaddingValues,
     onOpenHome: () -> Unit,
+    isActive: Boolean = true,
 ) {
     val context = LocalContext.current
     val history by manager.transferHistory.collectAsStateWithLifecycle()
     val settings by manager.settings.collectAsStateWithLifecycle()
     val scrollBehavior = MiuixScrollBehavior()
+    val listState = rememberLazyListState()
     val backdrop = rememberBlurBackdrop()
     val colorScheme = MiuixTheme.colorScheme
     val coroutineScope = rememberCoroutineScope()
 
-    var selectedFilterIndex by remember { mutableIntStateOf(0) }
+    var selectedFilterIndex by rememberSaveable { mutableIntStateOf(0) }
     var selectedItem by remember { mutableStateOf<TransferHistoryItem?>(null) }
     var itemToDelete by remember { mutableStateOf<TransferHistoryItem?>(null) }
     var showClearConfirmDialog by remember { mutableStateOf(false) }
@@ -108,6 +115,42 @@ fun HistoryScreen(
         remember(history, currentTab) {
             history.filterByTab(currentTab)
         }
+    val currentIds = remember(filteredHistory) { filteredHistory.map { it.id } }
+    val currentIsActive by rememberUpdatedState(isActive)
+    var previousTopId by rememberSaveable { mutableStateOf<String?>(null) }
+    var previousFilterIndex by rememberSaveable { mutableIntStateOf(selectedFilterIndex) }
+
+    suspend fun resetToTop() {
+        listState.scrollToItem(0)
+        scrollBehavior.state.heightOffset = 0f
+        scrollBehavior.state.contentOffset = 0f
+    }
+
+    // 离开历史页（HorizontalPager 保活）后在屏外复位到顶部与顶栏展开态，避免下次切回仍停在旧位置
+    LaunchedEffect(isActive) {
+        if (!isActive) {
+            resetToTop()
+        }
+    }
+
+    // 切换筛选或列表头部插入/异步加载完成时归位顶部，避免 LazyColumn 按旧首项 key 把最新记录顶出视口
+    LaunchedEffect(selectedFilterIndex, currentIds) {
+        val filterChanged = previousFilterIndex != selectedFilterIndex
+        previousFilterIndex = selectedFilterIndex
+        val shouldReset =
+            filterChanged ||
+                HistoryScrollPolicy.shouldResetToTop(
+                    isActive = currentIsActive,
+                    previousTopId = previousTopId,
+                    currentIds = currentIds,
+                    firstVisibleItemIndex = listState.firstVisibleItemIndex,
+                    firstVisibleItemScrollOffset = listState.firstVisibleItemScrollOffset,
+                )
+        previousTopId = currentIds.firstOrNull()
+        if (shouldReset) {
+            resetToTop()
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -179,6 +222,7 @@ fun HistoryScreen(
                     .blurBackdropSource(backdrop),
         ) {
             LazyColumn(
+                state = listState,
                 modifier =
                     Modifier
                         .fillMaxSize()
@@ -191,7 +235,7 @@ fun HistoryScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (filteredHistory.isEmpty()) {
-                    item {
+                    item(key = "empty") {
                         EmptyStateCard(
                             icon = AppIcons.History,
                             title =

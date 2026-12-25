@@ -604,12 +604,14 @@ fun App(manager: LocalSendManager) {
                                                             dismissedIncomingSessionId = null
                                                             selectTab(MainTabs.HOME)
                                                         },
+                                                        isActive = pagerState.settledPage == MainTabs.HISTORY,
                                                     )
                                                 } else {
                                                     HistoryScreen(
                                                         manager = manager,
                                                         contentPadding = pagePadding,
                                                         onOpenHome = { selectTab(MainTabs.HOME) },
+                                                        isActive = pagerState.settledPage == MainTabs.HISTORY,
                                                     )
                                                 }
                                             MainTabs.SETTINGS ->
