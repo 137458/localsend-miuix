@@ -26,7 +26,7 @@ object HistoryScrollPolicy {
         if (!isActive) return true
         val shiftedIndex = currentIds.indexOf(previousTopId)
         return shiftedIndex > 0 &&
-            firstVisibleItemIndex == shiftedIndex &&
+            (firstVisibleItemIndex == 0 || firstVisibleItemIndex == shiftedIndex) &&
             firstVisibleItemScrollOffset == 0
     }
 }

@@ -31,6 +31,16 @@ class HistoryScrollPolicyTest {
                 firstVisibleItemScrollOffset = 0,
             ),
         )
+        // 布局阶段尚未把锚点从 0 推到 1 时，仍应判定为需要归位，避免竞态漏重置
+        assertTrue(
+            HistoryScrollPolicy.shouldResetToTop(
+                isActive = true,
+                previousTopId = "h2",
+                currentIds = listOf("h3", "h2", "h1"),
+                firstVisibleItemIndex = 0,
+                firstVisibleItemScrollOffset = 0,
+            ),
+        )
         // 原首项 h2 从索引 0 被顶到索引 2（连续两条插入）
         assertTrue(
             HistoryScrollPolicy.shouldResetToTop(
