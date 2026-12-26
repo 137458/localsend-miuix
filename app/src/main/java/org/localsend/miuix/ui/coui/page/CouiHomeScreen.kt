@@ -82,7 +82,9 @@ import org.localsend.miuix.ui.coui.component.CouiRowTitle
 import org.localsend.miuix.ui.coui.component.CouiScreenLargeTopAppBar
 import org.localsend.miuix.ui.coui.component.CouiTopBarActionGroup
 import org.localsend.miuix.ui.coui.component.CouiTopBarIconAction
+import org.localsend.miuix.ui.coui.component.couiClick
 import org.localsend.miuix.ui.coui.component.couiMinTouchTarget
+import org.localsend.miuix.ui.coui.component.couiSpotlight
 import org.localsend.miuix.ui.coui.dialog.CouiFilePreviewDialog
 import org.localsend.miuix.ui.coui.dialog.CouiIndeterminateProgressBar
 import org.localsend.miuix.ui.coui.theme.couiDangerColor
@@ -116,11 +118,7 @@ private const val INCOMING_PULSE_STEP_MS = 150
  * 穿过时由库的渐变遮罩与渐进模糊收边；行、分隔线与行内按压/点击反馈走库 `layout.Item`、
  * `layout.Divider` 与 `couiButtonFeedback`。
  *
- * 顶栏的动作按钮使用共享的 `CouiIconAction`：库的 `TopAppBarButton`/`TopAppBarButtonGroup`
- * 标注 @RequiresApi(34)，本模块 minSdk 31 且不使用 Android 14 专属 API，故没有可替换的库按钮。
- * 卡片外壳、图标按钮与进度仍按 coUI 的材质自绘（coUI-Kit 没有 Card/Icon/IconButton 与进度条，
- * 只有材质与 layout 原语）；缩略图、进度与预览弹窗继续复用既有组件，它们不参与皮肤外观，
- * 重复实现会扩散维护面。
+ * 顶栏使用共享的 `CouiTopBarIconAction`，Android 14 以下回退至 `CouiIconAction`。
  */
 @Composable
 fun CouiHomeScreen(
@@ -423,10 +421,14 @@ fun CouiHomeScreen(
                                             .fillMaxWidth()
                                             .defaultMinSize(minHeight = 48.dp)
                                             .clip(CouiShape(12.dp))
+                                            .couiSpotlight()
                                             .couiButtonFeedback(CouiTheme.isDark, expandSource)
-                                            .clickable(expandSource, null, enabled = true, role = Role.Button) {
-                                                isFileListExpanded = !isFileListExpanded
-                                            }.padding(vertical = 8.dp),
+                                            .clickable(
+                                                expandSource,
+                                                null,
+                                                role = Role.Button,
+                                                onClick = couiClick { isFileListExpanded = !isFileListExpanded },
+                                            ).padding(vertical = 8.dp),
                                     horizontalArrangement = Arrangement.Center,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
@@ -731,6 +733,7 @@ private fun CouiHomeRow(
             { CouiRowSummary(text = summary) }
         }
     Item(
+        modifier = Modifier.couiSpotlight(enabled = onClick != null),
         icon = iconSlot,
         summary = summarySlot,
         trailing = {
@@ -739,7 +742,7 @@ private fun CouiHomeRow(
                 trailing()
             }
         },
-        onClick = onClick,
+        onClick = onClick?.let { couiClick(it) },
         dark = CouiTheme.isDark,
         title = { CouiRowTitle(text = title) },
     )
@@ -782,7 +785,7 @@ private fun CouiLocalStatusRow(
     }
 }
 
-/** 内容胶囊按钮：coUI 没有通用按钮，这里按材质画一枚 34dp 高的胶囊。 */
+/** 内容胶囊按钮保留 34 dp 视觉高度和独立的最小触控区域。 */
 @Composable
 private fun CouiPillButton(
     text: String,
@@ -792,7 +795,7 @@ private fun CouiPillButton(
     Box(
         modifier =
             Modifier
-                .clickable(source, null, enabled = true, role = Role.Button, onClick = onClick)
+                .clickable(source, null, enabled = true, role = Role.Button, onClick = couiClick(onClick))
                 .couiMinTouchTarget(),
         contentAlignment = Alignment.Center,
     ) {
@@ -800,6 +803,7 @@ private fun CouiPillButton(
             modifier =
                 Modifier
                     .clip(CouiCapsuleShape)
+                    .couiSpotlight(compact = true)
                     .background(CouiTheme.colorScheme.container)
                     .couiButtonFeedback(CouiTheme.isDark, source)
                     .defaultMinSize(minWidth = 56.dp, minHeight = 34.dp)
@@ -829,9 +833,10 @@ private fun CouiQuickAction(
         modifier =
             modifier
                 .clip(CouiShape(16.dp))
+                .couiSpotlight()
                 .background(CouiTheme.colorScheme.container)
                 .couiButtonFeedback(CouiTheme.isDark, source)
-                .clickable(source, null, enabled = true, role = Role.Button, onClick = onClick)
+                .clickable(source, null, enabled = true, role = Role.Button, onClick = couiClick(onClick))
                 .defaultMinSize(minHeight = 66.dp)
                 .padding(vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -866,8 +871,9 @@ private fun CouiSelectedFileRow(
             Modifier
                 .fillMaxWidth()
                 .clip(CouiShape(12.dp))
+                .couiSpotlight()
                 .couiButtonFeedback(CouiTheme.isDark, source)
-                .clickable(source, null, enabled = true, role = Role.Button, onClick = onOpenPreview)
+                .clickable(source, null, enabled = true, role = Role.Button, onClick = couiClick(onOpenPreview))
                 .padding(horizontal = 4.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

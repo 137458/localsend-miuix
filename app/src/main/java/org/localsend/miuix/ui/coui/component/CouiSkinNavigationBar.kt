@@ -40,10 +40,12 @@ import androidx.compose.ui.unit.sp
 import com.itos.coui.backdrop.CouiBackdrop
 import com.itos.coui.effect.CouiFloatingRenderer
 import com.itos.coui.effect.couiButtonFeedback
+import com.itos.coui.effect.couiGlassPanel
 import com.itos.coui.layout.Divider
 import com.itos.coui.navigation.CouiNavigationItem
 import com.itos.coui.navigation.NavigationBar
 import com.itos.coui.shape.CouiCapsuleShape
+import com.itos.coui.shape.CouiShape
 import com.itos.coui.theme.CouiTheme
 import top.yukonga.miuix.kmp.basic.Icon
 
@@ -100,6 +102,7 @@ private fun CouiLibraryNavigationBar(
     renderer: CouiFloatingRenderer,
     modifier: Modifier = Modifier,
 ) {
+    val select = couiValueChange(onSelect)
     NavigationBar(
         modifier = modifier,
         backdrop = backdrop,
@@ -107,7 +110,8 @@ private fun CouiLibraryNavigationBar(
         items = items,
         selectedIndex = selectedIndex,
         dark = CouiTheme.isDark,
-        onSelection = onSelect,
+        hapticFeedbackEnabled = false,
+        onSelection = { if (it != selectedIndex) select(it) },
     )
 }
 
@@ -158,6 +162,7 @@ private fun CouiPlainNavigationBar(
                             .weight(1f)
                             .height(48.dp)
                             .clip(CouiCapsuleShape)
+                            .couiSpotlight(compact = true)
                             .background(if (isSelected) tint.copy(alpha = 0.12f) else Color.Transparent)
                             .couiButtonFeedback(dark = dark, interactionSource = interactionSource)
                             .couiSelectableTab(
@@ -180,29 +185,37 @@ private fun CouiPlainNavigationBar(
     }
 }
 
-/**
- * ColorOS 非悬浮底栏：全宽贴底、顶部分隔线与系统安全区由本组件承担，不参与玻璃背景采样。
- *
- * 选中项用强调色、未选中项用次级文本色；库没有非悬浮底栏原语，因此用平台基础布局
- * 与库的按压反馈、Tab 选择语义组合出与 coUI 一致的平面底栏。
- */
+/** 非悬浮底栏从正文采样，玻璃延伸至系统安全区，低版本保留不透明底色。 */
 @Composable
 internal fun CouiDockedNavigationBar(
     items: List<CouiNavigationItem>,
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
+    backdrop: CouiBackdrop?,
     modifier: Modifier = Modifier,
 ) {
     val scheme = CouiTheme.colorScheme
     val dark = CouiTheme.isDark
     val selectedColor = scheme.accentOnSurface
     val unselectedColor = scheme.onSurfaceVariant
+    val renderer =
+        if (Build.VERSION.SDK_INT >= COUI_FLOATING_NAV_BAR_MIN_SDK && backdrop != null) {
+            remember { runCatching { CouiFloatingRenderer.standalone() }.getOrNull() }
+        } else {
+            null
+        }
+    val surface =
+        if (Build.VERSION.SDK_INT >= COUI_FLOATING_NAV_BAR_MIN_SDK && backdrop != null && renderer != null) {
+            Modifier.couiGlassPanel(backdrop = backdrop, renderer = renderer, shape = CouiShape(0.dp))
+        } else {
+            Modifier.background(scheme.surface)
+        }
 
     Column(
         modifier =
             modifier
                 .fillMaxWidth()
-                .background(scheme.surface)
+                .then(surface)
                 .windowInsetsPadding(
                     WindowInsets.navigationBars
                         .union(WindowInsets.displayCutout)
@@ -227,6 +240,7 @@ internal fun CouiDockedNavigationBar(
                         Modifier
                             .weight(1f)
                             .fillMaxHeight()
+                            .couiSpotlight()
                             .couiButtonFeedback(dark = dark, interactionSource = interactionSource)
                             .couiSelectableTab(
                                 selected = isSelected,

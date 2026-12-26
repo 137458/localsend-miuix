@@ -6,7 +6,6 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -53,7 +52,10 @@ import org.localsend.miuix.model.TransferSession
 import org.localsend.miuix.ui.component.FileThumbnail
 import org.localsend.miuix.ui.component.detectWebUrlInText
 import org.localsend.miuix.ui.component.rememberDialogContentMaxHeight
+import org.localsend.miuix.ui.coui.component.couiClick
 import org.localsend.miuix.ui.coui.component.couiMinTouchTarget
+import org.localsend.miuix.ui.coui.component.couiSpotlight
+import org.localsend.miuix.ui.coui.component.couiValueChange
 
 /**
  * 传入传输请求弹窗的 coUI 版本：标题与来源设备走库的 title/message 槽，
@@ -98,20 +100,20 @@ internal fun CouiIncomingTransferDialog(
             if (isTextMessage) {
                 CouiDialogAction(
                     text = stringResource(R.string.btn_copy),
-                    onClick = onAcceptAndCopy,
+                    onClick = couiClick(onAcceptAndCopy),
                     style = CouiDialogActionStyle.Primary,
                 )
             } else {
                 CouiDialogAction(
                     text = stringResource(R.string.btn_accept),
-                    onClick = { onAccept(selectedFileIds) },
+                    onClick = couiClick { onAccept(selectedFileIds) },
                     enabled = selectedFileIds.isNotEmpty(),
                     style = CouiDialogActionStyle.Primary,
                 )
             },
         title = if (isTextMessage) stringResource(R.string.dialog_incoming_text_title) else stringResource(R.string.dialog_incoming_files_title),
         message = renderSession?.let { stringResource(R.string.dialog_incoming_from_device, it.device.alias, it.device.ip) },
-        dismissAction = CouiDialogAction(text = stringResource(R.string.btn_decline), onClick = onDecline),
+        dismissAction = CouiDialogAction(text = stringResource(R.string.btn_decline), onClick = couiClick(onDecline)),
         placement = placement,
         material = material,
         visible = session != null,
@@ -192,19 +194,13 @@ private fun CouiOpenUrlRow(
     onClick: () -> Unit,
 ) {
     val context = LocalContext.current
-    val interactionSource = remember { MutableInteractionSource() }
     Row(
         modifier =
             Modifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = 48.dp)
                 .clip(CouiShape(12.dp))
-                .couiButtonFeedback(dark = CouiTheme.isDark, interactionSource = interactionSource)
-                .clickable(
-                    interactionSource = interactionSource,
-                    indication = null,
-                    role = Role.Button,
-                ) {
+                .couiDialogButton {
                     try {
                         val intent =
                             Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
@@ -321,7 +317,7 @@ private fun CouiSelectAllToggle(
                     interactionSource = interactionSource,
                     indication = null,
                     role = Role.Checkbox,
-                    onValueChange = { onToggle() },
+                    onValueChange = couiValueChange { onToggle() },
                 ).couiMinTouchTarget(),
         contentAlignment = Alignment.Center,
     ) {
@@ -329,6 +325,7 @@ private fun CouiSelectAllToggle(
             modifier =
                 Modifier
                     .clip(CouiShape(8.dp))
+                    .couiSpotlight(compact = true)
                     .couiButtonFeedback(dark = CouiTheme.isDark, interactionSource = interactionSource)
                     .padding(horizontal = 4.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -359,6 +356,7 @@ private fun CouiIncomingFileRow(
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = 48.dp)
                 .clip(CouiShape(8.dp))
+                .couiSpotlight(enabled = selectable)
                 .couiButtonFeedback(
                     dark = CouiTheme.isDark,
                     interactionSource = interactionSource,
@@ -370,7 +368,7 @@ private fun CouiIncomingFileRow(
                     indication = null,
                     enabled = selectable,
                     role = Role.Checkbox,
-                    onValueChange = { onToggle() },
+                    onValueChange = couiValueChange { onToggle() },
                 ).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

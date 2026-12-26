@@ -85,6 +85,7 @@ internal fun CouiIconAction(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     badgeCount: Int? = null,
+    enabled: Boolean = true,
 ) {
     val source = remember { MutableInteractionSource() }
     Box(
@@ -93,9 +94,9 @@ internal fun CouiIconAction(
                 .clickable(
                     interactionSource = source,
                     indication = null,
-                    enabled = true,
+                    enabled = enabled,
                     role = Role.Button,
-                    onClick = onClick,
+                    onClick = couiClick(onClick),
                 ).couiMinTouchTarget(),
         contentAlignment = Alignment.Center,
     ) {
@@ -104,7 +105,8 @@ internal fun CouiIconAction(
                 Modifier
                     .size(40.dp)
                     .clip(CouiShape(20.dp))
-                    .couiButtonFeedback(CouiTheme.isDark, source),
+                    .couiSpotlight(enabled, compact = true)
+                    .couiButtonFeedback(CouiTheme.isDark, source, enabled),
             contentAlignment = Alignment.Center,
         ) {
             CouiBadgedIcon(
@@ -214,6 +216,7 @@ internal fun CouiTopBarIconAction(
             onClick = onClick,
             modifier = modifier,
             badgeCount = badgeCount,
+            enabled = enabled,
         )
     }
 }
@@ -231,7 +234,7 @@ private fun CouiLibraryTopBarIconAction(
 ) {
     TopAppBarButton(
         modifier = modifier,
-        onClick = onClick,
+        onClick = couiClick(onClick),
         enabled = enabled,
     ) {
         CouiBadgedIcon(
@@ -331,17 +334,19 @@ private fun CouiCountBadge(
  * 选项卡语义与键盘交互封装：`onKeyEvent` 置于 `selectable` 之前以拦截焦点节点的 Enter/Space，
  * 并由 `selectable` 提供单一焦点节点与 `Role.Tab` 点击契约，避免叠挂 `.focusable()` 产生双焦点。
  */
+@Composable
 internal fun Modifier.couiSelectableTab(
     selected: Boolean,
     interactionSource: MutableInteractionSource,
     onSelect: () -> Unit,
-): Modifier =
-    semantics(mergeDescendants = true) {
+): Modifier {
+    val select = couiSelection(onSelect)
+    return semantics(mergeDescendants = true) {
         this.selected = selected
     }.onKeyEvent { event ->
         if (event.type == KeyEventType.KeyUp && (event.key == Key.Enter || event.key == Key.Spacebar)) {
             if (!selected) {
-                onSelect()
+                select()
             }
             true
         } else {
@@ -352,5 +357,6 @@ internal fun Modifier.couiSelectableTab(
         interactionSource = interactionSource,
         indication = null,
         role = Role.Tab,
-        onClick = { if (!selected) onSelect() },
+        onClick = { if (!selected) select() },
     )
+}

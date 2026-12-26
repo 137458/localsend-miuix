@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import com.itos.coui.dialog.CouiDialogAction
 import com.itos.coui.dialog.CouiDialogActionStyle
 import com.itos.coui.dialog.Dialog
+import org.localsend.miuix.ui.coui.component.couiClick
 
 /**
  * coUI 警告弹窗：标题 + 正文 + 取消/确认，主操作可切换为破坏性配色。
@@ -34,7 +35,7 @@ internal fun CouiAlertDialog(
         confirmAction =
             CouiDialogAction(
                 text = confirmText,
-                onClick = onConfirm,
+                onClick = couiClick(onConfirm),
                 style = CouiDialogActionStyle.Primary,
                 colors = confirmColors,
             ),
@@ -42,7 +43,7 @@ internal fun CouiAlertDialog(
         message = message,
         dismissAction =
             dismissText?.let { text ->
-                CouiDialogAction(text = text, onClick = onDismissRequest)
+                CouiDialogAction(text = text, onClick = couiClick(onDismissRequest))
             },
         placement = rememberCouiDialogPlacement(),
         material = rememberCouiDialogMaterial(),

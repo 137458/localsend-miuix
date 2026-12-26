@@ -97,10 +97,11 @@ internal fun CouiArrowRow(
     enabled: Boolean = true,
 ) {
     Item(
+        modifier = Modifier.couiSpotlight(enabled),
         title = { CouiRowTitle(title, enabled = enabled) },
         summary = couiSummaryOrNull(summary, enabled = enabled),
         enabled = enabled,
-        onClick = onClick,
+        onClick = couiClick(onClick),
     )
 }
 
@@ -120,9 +121,11 @@ internal fun CouiSwitchRow(
     enabled: Boolean = true,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
+    val change = couiSwitchChange(onCheckedChange)
     Item(
         modifier =
             Modifier
+                .couiSpotlight(enabled)
                 .couiButtonFeedback(
                     dark = CouiTheme.isDark,
                     interactionSource = interactionSource,
@@ -134,7 +137,7 @@ internal fun CouiSwitchRow(
                     indication = null,
                     enabled = enabled,
                     role = Role.Switch,
-                    onValueChange = onCheckedChange,
+                    onValueChange = change,
                 ),
         title = { CouiRowTitle(title, enabled = enabled) },
         summary = couiSummaryOrNull(summary, enabled = enabled),
@@ -143,7 +146,8 @@ internal fun CouiSwitchRow(
             Switch(
                 checked = checked,
                 onCheckedChange = null,
-                onDragCheckedChange = onCheckedChange,
+                onDragCheckedChange = change,
+                hapticFeedbackEnabled = false,
                 enabled = enabled,
             )
         },
@@ -166,6 +170,7 @@ internal fun <T> CouiChoiceRow(
     enabled: Boolean = true,
 ) {
     val anchor = rememberCouiMenuAnchor()
+    val select = couiValueChange(onSelect)
     var expanded by rememberSaveable { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
     Box(
@@ -177,6 +182,7 @@ internal fun <T> CouiChoiceRow(
         Item(
             modifier =
                 Modifier
+                    .couiSpotlight(enabled)
                     .couiButtonFeedback(
                         dark = CouiTheme.isDark,
                         interactionSource = interactionSource,
@@ -188,7 +194,7 @@ internal fun <T> CouiChoiceRow(
                         indication = null,
                         enabled = enabled,
                         role = Role.Button,
-                        onClick = { anchor.open { expanded = true } },
+                        onClick = couiClick { anchor.open { expanded = true } },
                     ),
             title = { CouiRowTitle(title, enabled = enabled) },
             summary = couiSummaryOrNull(summary, enabled = enabled),
@@ -224,7 +230,7 @@ internal fun <T> CouiChoiceRow(
                 },
             onItemClick = { item ->
                 expanded = false
-                if (item.value != current) onSelect(item.value)
+                if (item.value != current) select(item.value)
             },
         )
     }

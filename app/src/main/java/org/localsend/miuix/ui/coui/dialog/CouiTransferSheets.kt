@@ -15,7 +15,6 @@ import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -105,6 +104,8 @@ import org.localsend.miuix.ui.component.updateDialogNotesFold
 import org.localsend.miuix.ui.component.verticalEdgeFade
 import org.localsend.miuix.ui.coui.component.CouiArrowRow
 import org.localsend.miuix.ui.coui.component.couiMinTouchTarget
+import org.localsend.miuix.ui.coui.component.couiSpotlight
+import org.localsend.miuix.ui.coui.component.couiValueChange
 import org.localsend.miuix.ui.coui.theme.couiDangerColor
 import org.localsend.miuix.ui.coui.theme.couiSuccessColor
 import org.localsend.miuix.ui.util.rememberUiTimeText
@@ -386,16 +387,11 @@ internal fun CouiHistoryDetailDialog(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         items(renderItem.fileEntries) { file ->
-                            val interactionSource = remember { MutableInteractionSource() }
                             CouiDialogCard(
                                 modifier =
                                     Modifier
-                                        .couiButtonFeedback(CouiTheme.isDark, interactionSource, list = true)
-                                        .clickable(
-                                            interactionSource = interactionSource,
-                                            indication = null,
-                                            role = Role.Button,
-                                        ) {
+                                        .clip(CouiShape(16.dp))
+                                        .couiDialogButton(enabled = file.uri != null) {
                                             file.uri?.let { uri ->
                                                 try {
                                                     val intent =
@@ -453,19 +449,13 @@ internal fun CouiHistoryDetailDialog(
                 }
             }
 
-            val deleteSource = remember { MutableInteractionSource() }
             Box(
                 modifier =
                     Modifier
                         .fillMaxWidth()
                         .clip(CouiShape(16.dp))
                         .background(couiDangerColor().copy(alpha = if (CouiTheme.isDark) 0.16f else 0.10f))
-                        .couiButtonFeedback(CouiTheme.isDark, deleteSource, list = true)
-                        .clickable(
-                            interactionSource = deleteSource,
-                            indication = null,
-                            role = Role.Button,
-                        ) {
+                        .couiDialogButton {
                             onDelete(renderItem.id)
                             onDismissRequest()
                             Toast.makeText(context, context.getString(R.string.toast_history_item_deleted), Toast.LENGTH_SHORT).show()
@@ -582,14 +572,14 @@ internal fun CouiWebShareDialog(
                         Modifier
                             .weight(1f)
                             .clip(CouiShape(8.dp))
-                            .clickable(role = Role.Button, onClick = copyUrl)
+                            .couiDialogButton(compact = true, onClick = copyUrl)
                             .padding(vertical = 8.dp),
                 )
                 Box(
                     modifier =
                         Modifier
                             .clip(CircleShape)
-                            .clickable(role = Role.Button, onClick = copyUrl)
+                            .couiDialogButton(compact = true, onClick = copyUrl)
                             .couiMinTouchTarget(),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -674,7 +664,6 @@ internal fun CouiWebShareDialog(
             }
 
             if (isSharing || selectedFiles.isNotEmpty()) {
-                val actionSource = remember { MutableInteractionSource() }
                 val actionBg =
                     if (isSharing) {
                         couiDangerColor().copy(alpha = if (CouiTheme.isDark) 0.18f else 0.10f)
@@ -694,12 +683,7 @@ internal fun CouiWebShareDialog(
                             .fillMaxWidth()
                             .clip(CouiShape(16.dp))
                             .background(actionBg)
-                            .couiButtonFeedback(CouiTheme.isDark, actionSource, list = true)
-                            .clickable(
-                                interactionSource = actionSource,
-                                indication = null,
-                                role = Role.Button,
-                            ) {
+                            .couiDialogButton {
                                 if (isSharing) {
                                     manager.stopShare()
                                 } else {
@@ -882,11 +866,12 @@ internal fun CouiAppPickerDialog(
                         modifier =
                             Modifier
                                 .clip(CouiShape(8.dp))
+                                .couiSpotlight(compact = true)
                                 .couiMinTouchTarget()
                                 .toggleable(
                                     value = showSystemApps,
                                     role = Role.Checkbox,
-                                    onValueChange = { showSystemApps = it },
+                                    onValueChange = couiValueChange { showSystemApps = it },
                                 ).padding(end = 6.dp),
                     ) {
                         Checkbox(checked = showSystemApps)
@@ -915,7 +900,7 @@ internal fun CouiAppPickerDialog(
                             modifier =
                                 Modifier
                                     .clip(CouiShape(8.dp))
-                                    .clickable(role = Role.Button, enabled = !isRefreshing) {
+                                    .couiDialogButton(enabled = !isRefreshing, compact = true) {
                                         coroutineScope.launch {
                                             isRefreshing = true
                                             allApps = manager.getInstalledApps(forceRefresh = true)
@@ -948,7 +933,7 @@ internal fun CouiAppPickerDialog(
                             modifier =
                                 Modifier
                                     .clip(CouiShape(8.dp))
-                                    .clickable(role = Role.Button) {
+                                    .couiDialogButton(compact = true) {
                                         selectedPackages =
                                             if (isAllFilteredSelected) {
                                                 selectedPackages - filteredApps.map { it.packageName }.toSet()
@@ -1010,20 +995,23 @@ internal fun CouiAppPickerDialog(
                         CouiDialogCard(
                             modifier =
                                 Modifier
+                                    .clip(CouiShape(16.dp))
+                                    .couiSpotlight()
                                     .couiButtonFeedback(CouiTheme.isDark, interactionSource, list = true)
                                     .toggleable(
                                         value = isSelected,
                                         interactionSource = interactionSource,
                                         indication = null,
                                         role = Role.Checkbox,
-                                        onValueChange = {
-                                            selectedPackages =
-                                                if (isSelected) {
-                                                    selectedPackages - app.packageName
-                                                } else {
-                                                    selectedPackages + app.packageName
-                                                }
-                                        },
+                                        onValueChange =
+                                            couiValueChange {
+                                                selectedPackages =
+                                                    if (isSelected) {
+                                                        selectedPackages - app.packageName
+                                                    } else {
+                                                        selectedPackages + app.packageName
+                                                    }
+                                            },
                                     ),
                             contentPadding = 12.dp,
                         ) {
@@ -1229,7 +1217,7 @@ private fun CouiUpdateDialog(
                             modifier =
                                 Modifier
                                     .clip(CouiShape(8.dp))
-                                    .clickable(role = Role.Button) { expanded = !expanded }
+                                    .couiDialogButton(compact = true) { expanded = !expanded }
                                     .padding(horizontal = 4.dp, vertical = 6.dp),
                         )
                     }
@@ -1354,7 +1342,7 @@ internal fun CouiFilePreviewDialog(
                         modifier =
                             Modifier
                                 .clip(CircleShape)
-                                .clickable(enabled = safeIndex > 0, role = Role.Button) {
+                                .couiDialogButton(enabled = safeIndex > 0, compact = true) {
                                     if (safeIndex > 0) currentIndex = safeIndex - 1
                                 }.couiMinTouchTarget(),
                         contentAlignment = Alignment.Center,
@@ -1375,7 +1363,7 @@ internal fun CouiFilePreviewDialog(
                         modifier =
                             Modifier
                                 .clip(CircleShape)
-                                .clickable(enabled = safeIndex < renderFiles.size - 1, role = Role.Button) {
+                                .couiDialogButton(enabled = safeIndex < renderFiles.size - 1, compact = true) {
                                     if (safeIndex < renderFiles.size - 1) currentIndex = safeIndex + 1
                                 }.couiMinTouchTarget(),
                         contentAlignment = Alignment.Center,
@@ -1544,7 +1532,7 @@ internal fun CouiFilePreviewDialog(
                             Modifier
                                 .clip(CouiShape(10.dp))
                                 .border(width = if (isSelected) 2.dp else 1.dp, color = borderColor, shape = CouiShape(10.dp))
-                                .clickable(role = Role.Button) { currentIndex = index }
+                                .couiDialogButton(enabled = !isSelected, compact = true) { currentIndex = index }
                                 .padding(3.dp),
                     ) {
                         FileThumbnail(file = item, size = 40.dp)

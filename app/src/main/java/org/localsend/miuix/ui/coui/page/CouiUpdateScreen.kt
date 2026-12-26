@@ -70,6 +70,8 @@ import org.localsend.miuix.ui.coui.component.CouiArrowRow
 import org.localsend.miuix.ui.coui.component.CouiScreenLargeTopAppBar
 import org.localsend.miuix.ui.coui.component.CouiSwitchRow
 import org.localsend.miuix.ui.coui.component.CouiTopBarIconAction
+import org.localsend.miuix.ui.coui.component.couiClick
+import org.localsend.miuix.ui.coui.component.couiSpotlight
 import org.localsend.miuix.ui.coui.dialog.CouiDialogProgressBar
 import org.localsend.miuix.ui.coui.dialog.CouiUpdateDialogHost
 import org.localsend.miuix.ui.coui.dialog.rememberCouiDialogMaterial
@@ -484,7 +486,7 @@ private fun CouiDownloadActions(
 }
 
 /**
- * 全宽胶囊按钮：coUI 没有通用 Button，主/次操作用 accent 与 container 两种底色区分。
+ * 全宽胶囊按钮，主次操作用 accent 与 container 两种底色区分。
  */
 @Composable
 private fun CouiActionButton(
@@ -500,6 +502,7 @@ private fun CouiActionButton(
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
                 .clip(CouiCapsuleShape)
+                .couiSpotlight()
                 .background(if (primary) scheme.accent else scheme.container)
                 .couiButtonFeedback(CouiTheme.isDark, interactionSource)
                 .clickable(
@@ -507,7 +510,7 @@ private fun CouiActionButton(
                     indication = null,
                     enabled = true,
                     role = Role.Button,
-                    onClick = onClick,
+                    onClick = couiClick(onClick),
                 ),
         contentAlignment = Alignment.Center,
     ) {

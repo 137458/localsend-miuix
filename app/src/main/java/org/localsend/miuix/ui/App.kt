@@ -7,6 +7,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -38,7 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -454,7 +456,7 @@ fun App(manager: LocalSendManager) {
                             MiuixTheme.colorScheme.background
                         }
                     val couiBackdrop =
-                        if (uiSkin == UiSkin.COLOROS && !dockedBottomBar) {
+                        if (uiSkin == UiSkin.COLOROS && (!dockedBottomBar || Build.VERSION.SDK_INT >= 34)) {
                             key(couiPageBackground) {
                                 rememberCouiBackdrop(
                                     diagnosticName = "localsend-main",
@@ -490,6 +492,7 @@ fun App(manager: LocalSendManager) {
                                                 items = couiNavItems,
                                                 selectedIndex = pagerState.currentPage,
                                                 onSelect = selectTab,
+                                                backdrop = couiBackdrop,
                                             )
                                         } else {
                                             MiuixDockedNavigationBar(
@@ -737,16 +740,13 @@ fun App(manager: LocalSendManager) {
                 // 单行文本 + 非空校验都能用库 InputDialog 真实表达（confirmEnabled 映射禁用的确认按钮），故走 coUI 版；
                 // 库必填的 clearContentDescription 复用已有串 btn_clear（“清空”/Clear），不新增资源。
                 // CouiSkinTheme 已在窗口根覆盖全路由与弹窗，无需在此重复包裹。
-                var renameValue by remember(showRenameDialog, settings.alias) {
-                    mutableStateOf(TextFieldValue(settings.alias))
-                }
+                val renameValue = remember(showRenameDialog, settings.alias) { TextFieldState(settings.alias, TextRange.Zero) }
                 CouiInputDialog(
                     show = showRenameDialog,
                     title = stringResource(R.string.dialog_rename_title),
-                    value = renameValue,
-                    onValueChange = { renameValue = it },
+                    state = renameValue,
                     onConfirm = {
-                        val newAlias = renameValue.text.trim()
+                        val newAlias = renameValue.text.toString().trim()
                         manager.updateSettings { it.copy(alias = newAlias) }
                         Toast.makeText(context, context.getString(R.string.toast_device_renamed, newAlias), Toast.LENGTH_SHORT).show()
                         showRenameDialog = false

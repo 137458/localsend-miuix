@@ -32,6 +32,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -46,9 +47,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -78,8 +82,11 @@ import org.localsend.miuix.ui.coui.component.CouiIncomingBadgeAction
 import org.localsend.miuix.ui.coui.component.CouiScreenLargeTopAppBar
 import org.localsend.miuix.ui.coui.component.CouiTopBarActionGroup
 import org.localsend.miuix.ui.coui.component.CouiTopBarIconAction
+import org.localsend.miuix.ui.coui.component.couiClick
 import org.localsend.miuix.ui.coui.component.couiMinTouchTarget
 import org.localsend.miuix.ui.coui.component.couiSelectableTab
+import org.localsend.miuix.ui.coui.component.couiSpotlight
+import org.localsend.miuix.ui.coui.component.couiValueChange
 import org.localsend.miuix.ui.coui.dialog.CouiAlertDialog
 import org.localsend.miuix.ui.coui.dialog.CouiHistoryDetailDialog
 import org.localsend.miuix.ui.coui.theme.couiDangerColor
@@ -377,15 +384,29 @@ private fun CouiLibraryFilterTabs(
     onSelected: (Int) -> Unit,
     backdrop: CouiBackdrop?,
 ) {
-    SegmentedControl(
-        modifier = Modifier.fillMaxWidth(),
-        labels = labels,
-        selectedIndex = selectedIndex,
-        onSelected = onSelected,
-        backdrop = backdrop,
-        dark = CouiKitTheme.isDark,
-        small = true,
-    )
+    // 库只在拖动跨项时额外发送 TextHandleMove。点选与拖选统一由 onSelected 反馈一次。
+    val haptics = LocalHapticFeedback.current
+    val filterHaptics =
+        remember(haptics) {
+            object : HapticFeedback {
+                override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {
+                    if (hapticFeedbackType != HapticFeedbackType.TextHandleMove) {
+                        haptics.performHapticFeedback(hapticFeedbackType)
+                    }
+                }
+            }
+        }
+    CompositionLocalProvider(LocalHapticFeedback provides filterHaptics) {
+        SegmentedControl(
+            modifier = Modifier.fillMaxWidth(),
+            labels = labels,
+            selectedIndex = selectedIndex,
+            onSelected = couiValueChange(onSelected),
+            backdrop = backdrop,
+            dark = CouiKitTheme.isDark,
+            small = true,
+        )
+    }
 }
 
 /** 平面兜底：低版本包进同一条椭圆胶囊外框，对齐 48dp 命中区、Tab 语义与键盘触发。 */
@@ -439,6 +460,7 @@ private fun CouiPlainFilterTabs(
                                 .fillMaxWidth()
                                 .height(28.dp)
                                 .clip(CouiCapsuleShape)
+                                .couiSpotlight(compact = true)
                                 .background(if (selected) scheme.surface else Color.Transparent)
                                 .couiButtonFeedback(dark = dark, interactionSource = interactionSource),
                         contentAlignment = Alignment.Center,
@@ -501,7 +523,7 @@ private fun CouiHistoryCard(
     val scheme = CouiKitTheme.colorScheme
     val errorColor = couiDangerColor()
     val shape = CouiPageDefaults.shape
-    val latestOpenDetail by rememberUpdatedState(onOpenDetail)
+    val latestOpenDetail by rememberUpdatedState(couiClick(onOpenDetail))
     val latestLongPress by rememberUpdatedState(onLongPress)
     val cardSource = remember { MutableInteractionSource() }
 
@@ -551,6 +573,7 @@ private fun CouiHistoryCard(
             Modifier
                 .fillMaxWidth()
                 .clip(shape)
+                .couiSpotlight()
                 .background(scheme.card)
                 .couiButtonFeedback(CouiKitTheme.isDark, cardSource)
                 .combinedClickable(
@@ -624,15 +647,15 @@ private fun CouiHistoryCard(
                             indication = null,
                             enabled = true,
                             role = Role.Button,
-                        ) {
-                            onCopyText(textContent)
-                        }.couiMinTouchTarget(),
+                            onClick = couiClick { onCopyText(textContent) },
+                        ).couiMinTouchTarget(),
                 contentAlignment = Alignment.Center,
             ) {
                 Box(
                     modifier =
                         Modifier
                             .clip(CouiCapsuleShape)
+                            .couiSpotlight(compact = true)
                             .background(scheme.container)
                             .couiButtonFeedback(CouiKitTheme.isDark, copySource)
                             .padding(horizontal = 12.dp, vertical = 7.dp),

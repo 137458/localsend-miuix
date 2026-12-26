@@ -62,7 +62,10 @@ import com.itos.coui.text.CouiTextKind
 import com.itos.coui.text.Text
 import com.itos.coui.text.rememberCouiTextStyle
 import com.itos.coui.theme.CouiTheme
+import org.localsend.miuix.ui.coui.component.couiClick
 import org.localsend.miuix.ui.coui.component.couiMinTouchTarget
+import org.localsend.miuix.ui.coui.component.couiSelection
+import org.localsend.miuix.ui.coui.component.couiSpotlight
 import org.localsend.miuix.ui.coui.theme.couiDangerColor
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -146,11 +149,11 @@ internal fun CouiContentDialog(
 ) {
     Dialog(
         onDismissRequest = onDismissRequest,
-        confirmAction = confirmAction,
+        confirmAction = confirmAction.copy(onClick = couiClick(confirmAction.onClick)),
         title = title,
         message = message,
-        dismissAction = dismissAction,
-        neutralAction = neutralAction,
+        dismissAction = dismissAction?.let { it.copy(onClick = couiClick(it.onClick)) },
+        neutralAction = neutralAction?.let { it.copy(onClick = couiClick(it.onClick)) },
         placement = rememberCouiDialogPlacement(),
         material = rememberCouiDialogMaterial(),
         visible = show,
@@ -190,16 +193,36 @@ internal fun CouiBottomSheet(
         showDragHandle = showDragHandle,
         nestedScrollEnabled = nestedScrollEnabled,
         scrollableContent = scrollableContent,
-        leadingButton = leadingButton,
+        leadingButton = leadingButton?.let { it.copy(onClick = couiClick(it.onClick)) },
         titleContent = {
             Text(
                 text = title,
                 kind = CouiTextKind.SheetTitle,
             )
         },
-        trailingButton = trailingButton,
+        trailingButton = trailingButton?.let { it.copy(onClick = couiClick(it.onClick)) },
         content = content,
     )
+}
+
+/** 自绘按钮共用按压、凝光与点击反馈；窗口返回和手势关闭不经过此入口。 */
+@Composable
+internal fun Modifier.couiDialogButton(
+    enabled: Boolean = true,
+    compact: Boolean = false,
+    onClick: () -> Unit,
+): Modifier {
+    val source = remember { MutableInteractionSource() }
+    return this
+        .couiSpotlight(enabled = enabled, compact = compact)
+        .couiButtonFeedback(CouiTheme.isDark, source, enabled = enabled, list = !compact)
+        .clickable(
+            interactionSource = source,
+            indication = null,
+            enabled = enabled,
+            role = Role.Button,
+            onClick = couiClick(onClick),
+        )
 }
 
 /** coUI 弹窗内分组卡片：在半透明或浅/深弹窗表面上以轻量容器底色区分层级。 */
@@ -276,12 +299,13 @@ internal fun CouiDialogChip(
             modifier
                 .clip(CouiCapsuleShape)
                 .background(bgColor)
+                .couiSpotlight(compact = true)
                 .couiButtonFeedback(CouiTheme.isDark, source)
                 .clickable(
                     interactionSource = source,
                     indication = null,
                     role = Role.Button,
-                    onClick = onClick,
+                    onClick = couiSelection(onClick),
                 ).defaultMinSize(minHeight = 34.dp)
                 .padding(horizontal = 12.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center,
@@ -307,7 +331,6 @@ internal fun CouiDialogPillButton(
     enabled: Boolean = true,
 ) {
     val scheme = CouiTheme.colorScheme
-    val source = remember { MutableInteractionSource() }
     val bgColor =
         when {
             !enabled -> scheme.onSurface.copy(alpha = 0.06f)
@@ -327,14 +350,8 @@ internal fun CouiDialogPillButton(
             modifier
                 .clip(CouiCapsuleShape)
                 .background(bgColor)
-                .couiButtonFeedback(CouiTheme.isDark, source)
-                .clickable(
-                    interactionSource = source,
-                    indication = null,
-                    enabled = enabled,
-                    role = Role.Button,
-                    onClick = onClick,
-                ).defaultMinSize(minWidth = 64.dp, minHeight = 36.dp)
+                .couiDialogButton(enabled = enabled, compact = true, onClick = onClick)
+                .defaultMinSize(minWidth = 64.dp, minHeight = 36.dp)
                 .padding(horizontal = 14.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -439,7 +456,8 @@ internal fun CouiDialogTextField(
                 Box(
                     modifier =
                         Modifier
-                            .clickable(role = Role.Button) { onValueChange("") }
+                            .clip(CouiCapsuleShape)
+                            .couiDialogButton(compact = true) { onValueChange("") }
                             .couiMinTouchTarget(),
                     contentAlignment = Alignment.Center,
                 ) {

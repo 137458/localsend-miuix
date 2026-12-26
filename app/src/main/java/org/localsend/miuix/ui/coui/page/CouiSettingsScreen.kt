@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -18,8 +19,6 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -537,25 +536,22 @@ private fun AdvancedNetworkEditDialog(
     onDismissRequest: () -> Unit,
     onSave: (String) -> Unit,
 ) {
-    var value by remember(show, initialValue) {
-        mutableStateOf(TextFieldValue(initialValue, TextRange(initialValue.length)))
-    }
+    val value = remember(show, initialValue) { TextFieldState(initialValue) }
     val overLimit = value.text.length > 200
 
     CouiInputDialog(
         show = show,
         title = title,
-        value = value,
-        onValueChange = { value = it },
+        state = value,
         placeholder = title,
         confirmText = stringResource(R.string.btn_confirm),
         clearContentDescription = stringResource(R.string.btn_clear),
         dismissText = stringResource(R.string.btn_cancel),
-        confirmEnabled = !overLimit && validate(value.text),
+        confirmEnabled = !overLimit && validate(value.text.toString()),
         counter = "${value.text.length}/200",
         counterIsError = overLimit,
         onConfirm = {
-            onSave(value.text)
+            onSave(value.text.toString())
             onDismissRequest()
         },
         onDismissRequest = onDismissRequest,

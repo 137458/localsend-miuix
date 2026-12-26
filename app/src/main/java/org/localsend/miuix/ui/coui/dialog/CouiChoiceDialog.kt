@@ -4,6 +4,8 @@ import androidx.compose.runtime.Composable
 import com.itos.coui.dialog.CouiDialogAction
 import com.itos.coui.dialog.CouiSingleChoiceItem
 import com.itos.coui.dialog.SingleChoiceDialog
+import org.localsend.miuix.ui.coui.component.couiClick
+import org.localsend.miuix.ui.coui.component.couiValueChange
 
 /**
  * coUI 单选列表弹窗：直接委托给库 `0.0.1-alpha17+` 提供的 [SingleChoiceDialog]。
@@ -26,9 +28,9 @@ internal fun CouiChoiceDialog(
         title = title,
         items = options.mapIndexed { index, option -> CouiSingleChoiceItem(value = index, text = option) },
         selectedValue = selectedIndex.takeIf { it in options.indices },
-        onItemSelected = onSelect,
+        onItemSelected = couiValueChange(onSelect),
         onDismissRequest = onDismissRequest,
-        actionRows = listOf(listOf(CouiDialogAction(text = closeText, onClick = onDismissRequest))),
+        actionRows = listOf(listOf(CouiDialogAction(text = closeText, onClick = couiClick(onDismissRequest)))),
         placement = rememberCouiDialogPlacement(),
         material = rememberCouiDialogMaterial(),
     )

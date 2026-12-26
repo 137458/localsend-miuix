@@ -71,12 +71,13 @@
 
 ## coUI 回退边界
 
-当前依赖 `com.github.itoseo.coui-kit:coui:0.0.1-alpha22`，库中部分原语要求 API 34，而模块 `minSdk = 31`。统一采用「`SDK_INT` 分派 + 同文件低版本平替」，不为使用库抬高 `minSdk`。
+当前依赖 `com.github.itoseo.coui-kit:coui:17.0.3-alpha2`，库中部分原语要求 API 34，而模块 `minSdk = 31`。统一采用「`SDK_INT` 分派 + 同文件低版本平替」，不为使用库抬高 `minSdk`。
 
 - **TopAppBar 按钮组**（`ui/coui/component/CouiCommonComponents.kt`，`COUI_TOP_BAR_BUTTON_MIN_SDK = 34`）：API 34 及以上使用 `TopAppBarButtonGroup` 与 `TopAppBarButton`，低版本使用 `CouiIconAction` 与紧凑 `Row`。
 - **导航栏**（`ui/coui/component/CouiSkinNavigationBar.kt`，`COUI_FLOATING_NAV_BAR_MIN_SDK = 34`）：悬浮样式在 API 34 及以上使用库 `NavigationBar`，低版本使用同文件 `CouiPlainNavigationBar`；库无非悬浮底栏原语，非悬浮样式统一使用同文件 `CouiDockedNavigationBar`。非悬浮底栏仅消费 `navigationBars` 与 `displayCutout` 的水平与底部 inset，避免软键盘弹出时被 `ime` 顶起。
 - **分段控件**（`ui/coui/page/CouiHistoryScreen.kt`，`COUI_SEGMENTED_CONTROL_MIN_SDK = 34`）：API 34 及以上使用 `SegmentedControl`，低版本使用 `CouiPlainFilterTabs`。
 - **命中区**：库原语视觉尺寸小于触控目标。图标按钮统一使用 `CouiMinTouchTargetSize = 48.dp` 与 `Modifier.couiMinTouchTarget()`（视觉圆钮 40 dp，命中区 48 dp）。
+- **触感与凝光**：在用户操作回调中触发系统触感，避免与库内置反馈重复。自绘控件经 `Modifier.couiSpotlight()` 接入跟手光，API 33 以下保留按压反馈。非悬浮底栏在 API 34 及以上从正文采样，渲染器不可用时回退至纯色背景。
 - **数量角标**：库没有 Badge 原语，角标自绘，统一使用 `CouiCountBadge`、`CouiBadgedIcon` 与 `CouiIncomingBadgeAction`。语义色走 accent，危险红仅用于危险操作。
 - **文本输入**：库 `InputDialog` 未暴露键盘类型槽位。数字键盘、多行或带附加内容的输入统一使用 `CouiTextInputDialog`（`ui/coui/dialog/CouiDeviceAndInputDialogs.kt`，`keyboardType` 参数与 `CouiDialogTextField`）。
 - **嵌套 Scaffold**：`ui/coui/` 内嵌在底栏之上的页面显式传 `windowInsets = WindowInsets(0, 0, 0, 0)`，避免重复消费系统栏 inset。独立顶层路由（`CouiUpdateScreen`）保留默认 insets。
