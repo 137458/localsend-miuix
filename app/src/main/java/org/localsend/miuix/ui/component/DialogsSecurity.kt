@@ -53,11 +53,12 @@ fun PinDialog(
 @Composable
 fun TargetDevicePinDialog(
     show: Boolean,
+    sessionId: String,
     targetAlias: String,
     onDismissRequest: () -> Unit,
     onConfirm: (String) -> Unit,
 ) {
-    var pin by remember { mutableStateOf("") }
+    var pin by remember(sessionId) { mutableStateOf("") }
     if (show) {
         TextInputDialog(
             show = true,

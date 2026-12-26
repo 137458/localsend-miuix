@@ -11,8 +11,30 @@ import org.localsend.miuix.R
 import org.localsend.miuix.model.FileItem
 import org.localsend.miuix.model.SaveTarget
 import org.localsend.miuix.util.SavePathHelper
+import java.io.File
+import java.io.FileOutputStream
 import java.io.OutputStream
 import java.util.concurrent.ConcurrentHashMap
+
+internal enum class MediaStoreCategory {
+    IMAGE,
+    VIDEO,
+    AUDIO,
+    DOWNLOADS,
+}
+
+internal fun classifyMediaStoreCategory(
+    mimeType: String,
+    isCategorized: Boolean,
+): MediaStoreCategory {
+    if (!isCategorized) return MediaStoreCategory.DOWNLOADS
+    return when {
+        mimeType.startsWith("image/", ignoreCase = true) -> MediaStoreCategory.IMAGE
+        mimeType.startsWith("video/", ignoreCase = true) -> MediaStoreCategory.VIDEO
+        mimeType.startsWith("audio/", ignoreCase = true) -> MediaStoreCategory.AUDIO
+        else -> MediaStoreCategory.DOWNLOADS
+    }
+}
 
 /**
  * SaveTarget 落盘：MediaStore 公共目录与 SAF 目录树的写入流获取、
@@ -21,13 +43,14 @@ import java.util.concurrent.ConcurrentHashMap
 internal class SaveTargetWriter(
     private val context: Context,
 ) {
+    private val deferredStagingStore = DeferredStagingStore(context.filesDir)
+
     /**
      * 打开文件写入流。默认走公共 Download（MediaStore），用户自定义时走 SAF 目录树。
      * 返回目标流；MediaStore 路径写入完成后需调用 [confirmMediaStoreWrite] 清除 IS_PENDING 标记。
      *
-     * [deferCommit] 为 true 时用于「流式校验待确认」的文件：SAF 目标先以临时名落盘，
-     * 校验通过后由 [finishDeferredWrite] 重命名为最终名；MediaStore 本身以 IS_PENDING 隐藏，
-     * 因此无需改名，只延迟 clearing pending。
+     * [deferCommit] 为 true 时用于「流式校验待确认」的文件：SAF 目标先写入应用私有持久目录，
+     * 校验通过后由 [captureDeferredWrite] 返回的写入句柄确认；MediaStore 本身以 IS_PENDING 隐藏。
      */
     internal fun openSaveStream(
         fileItem: FileItem,
@@ -44,16 +67,21 @@ internal class SaveTargetWriter(
                     org.localsend.miuix.util.SavePathHelper
                         .resolve(fileItem.name)
                 val isCategorized = getAutoCategorizeMedia()
-                val lowerMime = fileItem.mimeType.lowercase()
+                val category = classifyMediaStoreCategory(fileItem.mimeType, isCategorized)
                 val (baseDir, collection) =
-                    if (isCategorized && lowerMime.startsWith("image/")) {
-                        Environment.DIRECTORY_PICTURES + "/LocalSend" to MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-                    } else if (isCategorized && lowerMime.startsWith("video/")) {
-                        Environment.DIRECTORY_MOVIES + "/LocalSend" to MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-                    } else if (isCategorized && lowerMime.startsWith("audio/")) {
-                        Environment.DIRECTORY_MUSIC + "/LocalSend" to MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-                    } else {
-                        Environment.DIRECTORY_DOWNLOADS + "/LocalSend" to MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                    when (category) {
+                        MediaStoreCategory.IMAGE ->
+                            Environment.DIRECTORY_PICTURES + "/LocalSend" to
+                                MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                        MediaStoreCategory.VIDEO ->
+                            Environment.DIRECTORY_MOVIES + "/LocalSend" to
+                                MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                        MediaStoreCategory.AUDIO ->
+                            Environment.DIRECTORY_MUSIC + "/LocalSend" to
+                                MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                        MediaStoreCategory.DOWNLOADS ->
+                            Environment.DIRECTORY_DOWNLOADS + "/LocalSend" to
+                                MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
                     }
                 val relativePath =
                     org.localsend.miuix.util.SavePathHelper
@@ -98,133 +126,113 @@ internal class SaveTargetWriter(
                 }
                 val existing = currentDir.listFiles().mapNotNull { it.name }.toHashSet()
                 val uniqueName = uniqueTreeName(pathInfo.fileName, existing)
-                // 待确认的写入使用本应用专有临时名，避免损坏内容以最终文件名可见；确认后重命名或复制转正
-                val createName = if (deferCommit) DeferredTempNames.of(uniqueName, fileItem.id) else uniqueName
-                val created =
-                    currentDir.createFile(fileItem.mimeType, createName)
-                        ?: throw IllegalStateException(context.getString(R.string.msg_cannot_create_custom_file))
-                // 记录最终名：确认时按此重命名；删除时以 mediaStoreUri 为准，不依赖此名
                 fileItem.name = if (pathInfo.subDirectory.isNotEmpty()) "${pathInfo.subDirectory}/$uniqueName" else uniqueName
-                fileItem.mediaStoreUri = created.uri
-                context.contentResolver.openOutputStream(created.uri)
-                    ?: throw IllegalStateException(context.getString(R.string.msg_cannot_create_custom_file))
+                if (deferCommit) {
+                    val stagedFile = deferredStagingStore.create()
+                    fileItem.mediaStoreUri = Uri.fromFile(stagedFile)
+                    FileOutputStream(stagedFile)
+                } else {
+                    val created =
+                        currentDir.createFile(fileItem.mimeType, uniqueName)
+                            ?: throw IllegalStateException(context.getString(R.string.msg_cannot_create_custom_file))
+                    fileItem.mediaStoreUri = created.uri
+                    context.contentResolver.openOutputStream(created.uri)
+                        ?: throw IllegalStateException(context.getString(R.string.msg_cannot_create_custom_file))
+                }
             }
         }
 
     /** MediaStore 写入完成后清除 IS_PENDING，使文件在文件管理器中立即可见；返回是否确认成功。 */
     internal fun confirmMediaStoreWrite(fileItem: FileItem): Boolean {
         val uri = fileItem.mediaStoreUri ?: return false
-        return try {
+        return confirmMediaStoreWrite(uri)
+    }
+
+    private fun confirmMediaStoreWrite(uri: Uri): Boolean =
+        try {
             val values = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
             context.contentResolver.update(uri, values, null, null) > 0
         } catch (ignored: Exception) {
             false
         }
-    }
 
-    /**
-     * 待确认文件转正：MediaStore 清除 pending；SAF 优先重命名为最终名，
-     * provider 不支持重命名时退化为“复制到最终位置后再删临时文件”。
-     */
-    internal fun finishDeferredWrite(
+    /** 捕获此次上传的 URI。过期或替换回调可以晚于下一次上传执行，不能再读取共享 URI。 */
+    internal fun captureDeferredWrite(
         fileItem: FileItem,
         target: SaveTarget,
-    ): Boolean =
-        when (target) {
-            is SaveTarget.MediaStoreTarget -> confirmMediaStoreWrite(fileItem)
-            is SaveTarget.UriTarget -> {
-                val uri = fileItem.mediaStoreUri ?: return false
-                val tempDoc = DocumentFile.fromSingleUri(context, uri) ?: return false
-                commitDeferredWithFallback(
-                    rename = { renameDeferredFile(fileItem, tempDoc) },
-                    copyToFinal = { copyDeferredFile(fileItem, tempDoc) },
-                    deleteTemp = { tempDoc.delete() },
-                )
-            }
-        }
+    ): DeferredWrite<Uri>? {
+        val uploadUri = fileItem.mediaStoreUri ?: return null
+        val requestedName = fileItem.name
+        return DeferredWrite(
+            ownedUri = uploadUri,
+            commitOwned = commit@{ uri, recordFinal ->
+                if (fileItem.mediaStoreUri != uri) return@commit false
+                when (target) {
+                    is SaveTarget.MediaStoreTarget -> confirmMediaStoreWrite(uri)
+                    is SaveTarget.UriTarget -> {
+                        val stagedFile = stagedFileFor(uri) ?: return@commit false
+                        commitStagedCopy(
+                            copyToFinal = copy@{
+                                val (savedName, savedUri) =
+                                    copyStagedFile(requestedName, fileItem.mimeType, target, stagedFile, recordFinal)
+                                        ?: return@copy false
+                                fileItem.name = savedName
+                                fileItem.mediaStoreUri = savedUri
+                                true
+                            },
+                            deleteStaged = { deferredStagingStore.delete(stagedFile) },
+                        )
+                    }
+                }
+            },
+            deleteOwned = { deleteSavedUri(it, target) },
+        )
+    }
 
-    /**
-     * 复制回退：新建最终文件并流式写入，成功后才删除临时文件。
-     * 任一步失败即删除可能存在的半成品，返回 false，由调用方回滚临时文件。
-     */
-    private fun copyDeferredFile(
-        fileItem: FileItem,
-        tempDoc: DocumentFile,
-    ): Boolean {
-        val parent = tempDoc.parentFile ?: return false
-        val pathInfo = SavePathHelper.resolve(fileItem.name)
+    /** 复制前登记新建 URI，确保复制、关闭流失败时都能清理这份目标文件。 */
+    private fun copyStagedFile(
+        requestedName: String,
+        mimeType: String,
+        target: SaveTarget.UriTarget,
+        stagedFile: File,
+        recordFinal: (Uri) -> Unit,
+    ): Pair<String, Uri>? {
+        val root = DocumentFile.fromTreeUri(context, target.treeUri) ?: return null
+        val pathInfo = SavePathHelper.resolve(requestedName)
+        var parent = root
+        for (segment in SavePathHelper.splitSegments(pathInfo.subDirectory)) {
+            val existingDirectory = parent.findFile(segment)
+            parent =
+                when {
+                    existingDirectory == null -> parent.createDirectory(segment) ?: return null
+                    existingDirectory.isDirectory -> existingDirectory
+                    else -> return null
+                }
+        }
         val existing =
             parent
                 .listFiles()
                 .mapNotNull { it.name }
-                .filter { it != tempDoc.name }
                 .toHashSet()
         val uniqueName = uniqueTreeName(pathInfo.fileName, existing)
-        val created = parent.createFile(fileItem.mimeType, uniqueName) ?: return false
-        val copied =
-            try {
-                context.contentResolver.openInputStream(tempDoc.uri)?.use { input ->
-                    context.contentResolver.openOutputStream(created.uri)?.use { output ->
-                        input.copyTo(output, 128 * 1024)
-                        true
-                    } ?: false
-                } ?: false
-            } catch (ignored: Exception) {
-                false
-            }
-        if (!copied) {
-            // 宁可失败也不留半份最终文件
-            runCatching { created.delete() }
-            return false
+        val created = parent.createFile(mimeType, uniqueName) ?: return null
+        val uri = created.uri
+        recordFinal(uri)
+        stagedFile.inputStream().use { input ->
+            val output = context.contentResolver.openOutputStream(uri) ?: return null
+            output.use { input.copyTo(it, 128 * 1024) }
         }
-        runCatching { tempDoc.delete() }
-        fileItem.name = if (pathInfo.subDirectory.isNotEmpty()) "${pathInfo.subDirectory}/$uniqueName" else uniqueName
-        fileItem.mediaStoreUri = created.uri
-        return true
+        val name = if (pathInfo.subDirectory.isNotEmpty()) "${pathInfo.subDirectory}/$uniqueName" else uniqueName
+        return name to uri
     }
 
-    /**
-     * 清理上次进程被杀遗留的待确认临时文件：只扫描当前 SAF 目标目录，深度与条目数有上限，
-     * 且只删除命名符合 [DeferredTempNames] 的文件。MediaStore 目标没有此类临时文件名，直接跳过。
-     */
-    internal fun sweepOrphanedTempFiles(target: SaveTarget): Int {
-        if (target !is SaveTarget.UriTarget) return 0
-        val root =
-            runCatching { DocumentFile.fromTreeUri(context, target.treeUri) }.getOrNull()
-                ?: return 0
-        return TempFileSweeper().sweep(DocumentSweepNode(root))
-    }
+    /** 清理进程被杀遗留的应用私有待确认文件，不扫描用户选择的 SAF 目录。 */
+    internal fun sweepOrphanedTempFiles(): Int = deferredStagingStore.sweep()
 
-    private class DocumentSweepNode(
-        private val doc: DocumentFile,
-    ) : SweepNode {
-        override val name: String? get() = runCatching { doc.name }.getOrNull()
-
-        override val isDirectory: Boolean get() = runCatching { doc.isDirectory }.getOrDefault(false)
-
-        override fun children(): List<SweepNode> = doc.listFiles().map { DocumentSweepNode(it) }
-
-        override fun delete(): Boolean = doc.delete()
-    }
-
-    private fun renameDeferredFile(
-        fileItem: FileItem,
-        tempDoc: DocumentFile,
-    ): Boolean {
-        val parent = tempDoc.parentFile ?: return false
-        val pathInfo = SavePathHelper.resolve(fileItem.name)
-        // 待确认期间目录可能新增文件，转正前重新查重
-        val existing =
-            parent
-                .listFiles()
-                .mapNotNull { it.name }
-                .filter { it != tempDoc.name }
-                .toHashSet()
-        val uniqueName = uniqueTreeName(pathInfo.fileName, existing)
-        if (!tempDoc.renameTo(uniqueName)) return false
-        fileItem.name = if (pathInfo.subDirectory.isNotEmpty()) "${pathInfo.subDirectory}/$uniqueName" else uniqueName
-        fileItem.mediaStoreUri = tempDoc.uri
-        return true
+    private fun stagedFileFor(uri: Uri): File? {
+        if (uri.scheme != "file") return null
+        val path = uri.path ?: return null
+        return File(path).takeIf(deferredStagingStore::owns)
     }
 
     private val allocatedMediaNames = ConcurrentHashMap.newKeySet<String>()
@@ -283,44 +291,66 @@ internal class SaveTargetWriter(
         fileItem: FileItem,
         target: SaveTarget,
     ) {
-        try {
-            val uri = fileItem.mediaStoreUri
-            if (uri != null) {
-                if (target is SaveTarget.MediaStoreTarget) {
-                    context.contentResolver.delete(uri, null, null)
-                } else if (target is SaveTarget.UriTarget) {
-                    try {
-                        DocumentFile.fromSingleUri(context, uri)?.delete()
-                    } catch (_: Exception) {
-                    }
-                }
-            }
-            if (target is SaveTarget.UriTarget) {
-                val root = DocumentFile.fromTreeUri(context, target.treeUri)
-                if (root != null) {
-                    val pathInfo =
-                        org.localsend.miuix.util.SavePathHelper
-                            .resolve(fileItem.name)
-                    val segments =
-                        org.localsend.miuix.util.SavePathHelper
-                            .splitSegments(pathInfo.subDirectory)
-                    var currentDir: DocumentFile? = root
-                    for (segment in segments) {
-                        currentDir = currentDir?.findFile(segment)
-                        if (currentDir == null || !currentDir.isDirectory) {
-                            currentDir = null
-                            break
-                        }
-                    }
-                    currentDir?.findFile(pathInfo.fileName)?.delete()
-                }
-            }
-        } catch (ignored: Exception) {
-        }
+        val uri = fileItem.mediaStoreUri ?: return
+        deleteOwnedUri(uri) { deleteSavedUri(it, target) }
     }
+
+    private fun deleteSavedUri(
+        uri: Uri,
+        target: SaveTarget,
+    ): Boolean =
+        when (target) {
+            is SaveTarget.MediaStoreTarget -> {
+                context.contentResolver.delete(uri, null, null) > 0
+            }
+            is SaveTarget.UriTarget -> {
+                if (uri.scheme == "file") {
+                    stagedFileFor(uri)?.let(deferredStagingStore::delete) == true
+                } else {
+                    DocumentFile.fromSingleUri(context, uri)?.delete() == true
+                }
+            }
+        }
 
     /** 释放已分配的 MediaStore 文件名占位（服务停止时调用）。 */
     internal fun clearAllocatedNames() {
         allocatedMediaNames.clear()
+    }
+}
+
+/** One upload owns its staged resource and any output created during a failed commit. */
+internal class DeferredWrite<T : Any>(
+    ownedUri: T,
+    private val commitOwned: (T, (T) -> Unit) -> Boolean,
+    private val deleteOwned: (T) -> Boolean,
+) {
+    private var stagedUri: T? = ownedUri
+    private var finalUri: T? = null
+    private var settled = false
+
+    @Synchronized
+    fun commit(): Boolean {
+        val source = stagedUri ?: return false
+        if (settled) return false
+        settled = true
+        val committed = runCatching { commitOwned(source) { finalUri = it } }.getOrDefault(false)
+        if (committed) {
+            stagedUri = null
+            finalUri = null
+        } else {
+            discardFinal()
+        }
+        return committed
+    }
+
+    @Synchronized
+    fun discard() {
+        settled = true
+        discardFinal()
+        if (deleteOwnedUri(stagedUri, deleteOwned)) stagedUri = null
+    }
+
+    private fun discardFinal() {
+        if (deleteOwnedUri(finalUri, deleteOwned)) finalUri = null
     }
 }

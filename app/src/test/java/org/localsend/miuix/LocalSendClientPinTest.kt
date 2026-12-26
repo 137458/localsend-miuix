@@ -32,6 +32,15 @@ class LocalSendClientPinTest {
     }
 
     @Test
+    fun prepareUploadLogTargetDoesNotExposePin() {
+        val url = LocalSendClient.buildPrepareUploadUrl("https://192.168.1.100:53317", "sensitive-pin")
+        val logTarget = LocalSendClient.prepareUploadLogTarget(url)
+
+        assertEquals("https://192.168.1.100:53317/api/localsend/v2/prepare-upload", logTarget)
+        assertTrue(!logTarget.contains("sensitive-pin"))
+    }
+
+    @Test
     fun targetPinRequiredExceptionType() {
         val ex = TargetPinRequiredException("PIN required")
         assertTrue(ex is IllegalStateException)

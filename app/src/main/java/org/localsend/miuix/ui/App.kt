@@ -847,6 +847,7 @@ fun App(manager: LocalSendManager) {
                 }
                 CouiTargetDevicePinDialog(
                     show = pendingTargetPinPrompt != null,
+                    sessionId = lastTargetPinPrompt?.sessionId ?: "",
                     targetAlias = lastTargetPinPrompt?.device?.alias ?: "",
                     onDismissRequest = { pendingTargetPinPrompt?.onDismiss?.invoke() },
                     onConfirm = { pin -> pendingTargetPinPrompt?.onPinEntered?.invoke(pin) },
@@ -902,12 +903,14 @@ fun App(manager: LocalSendManager) {
                     onSend = onSendManualIp,
                 )
 
-                if (pendingTargetPinPrompt != null) {
+                val targetPinPrompt = pendingTargetPinPrompt
+                if (targetPinPrompt != null) {
                     org.localsend.miuix.ui.component.TargetDevicePinDialog(
                         show = true,
-                        targetAlias = pendingTargetPinPrompt?.device?.alias ?: "",
-                        onDismissRequest = { pendingTargetPinPrompt?.onDismiss?.invoke() },
-                        onConfirm = { pin -> pendingTargetPinPrompt?.onPinEntered?.invoke(pin) },
+                        sessionId = targetPinPrompt.sessionId,
+                        targetAlias = targetPinPrompt.device.alias,
+                        onDismissRequest = { targetPinPrompt.onDismiss() },
+                        onConfirm = targetPinPrompt.onPinEntered,
                     )
                 }
 

@@ -17,7 +17,7 @@ object TransferOutcome {
     fun aggregate(
         files: List<FileItem>,
         currentStatus: TransferStatus,
-        allFailedMessage: String,
+        allFailedMessage: () -> String,
         partialFailedMessage: (failed: Int, total: Int) -> String,
     ): BatchOutcome {
         if (currentStatus == TransferStatus.Canceled) {
@@ -28,7 +28,7 @@ object TransferOutcome {
             files.isEmpty() || failedCount == files.size -> {
                 BatchOutcome(
                     TransferStatus.Failed,
-                    files.firstNotNullOfOrNull { it.error } ?: allFailedMessage,
+                    files.firstNotNullOfOrNull { it.error } ?: allFailedMessage(),
                 )
             }
             failedCount > 0 ->

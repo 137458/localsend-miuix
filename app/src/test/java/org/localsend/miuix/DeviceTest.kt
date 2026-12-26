@@ -91,6 +91,15 @@ class DeviceTest {
     }
 
     @Test
+    fun urlBracketsIpv6Address() {
+        assertEquals("http://[2001:db8::1]:53317", Device(alias = "a", fingerprint = "f", ip = "2001:db8::1").url)
+        assertEquals(
+            "https://[fe80::abcd]:8443",
+            Device(alias = "a", fingerprint = "f", ip = "fe80::abcd", port = 8443, protocol = "https").url,
+        )
+    }
+
+    @Test
     fun displaySummaryFormatsIpPortAndModel() {
         val withModel = Device(alias = "a", fingerprint = "f", ip = "192.168.1.10", port = 53317, deviceModel = "Pixel 8")
         assertEquals("192.168.1.10:53317 • Pixel 8", withModel.displaySummary)

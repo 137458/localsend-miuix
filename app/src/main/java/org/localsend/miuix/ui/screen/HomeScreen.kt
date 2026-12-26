@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,7 +52,6 @@ import org.localsend.miuix.model.Device
 import org.localsend.miuix.model.FileItem
 import org.localsend.miuix.model.TransferSession
 import org.localsend.miuix.model.countCategories
-import org.localsend.miuix.network.NetworkUtils
 import org.localsend.miuix.ui.component.AppIcons
 import org.localsend.miuix.ui.component.BlurredBar
 import org.localsend.miuix.ui.component.EmptyStateCard
@@ -149,7 +149,7 @@ fun HomeScreen(
         }
 
     // 本机监听地址：端口取自实际绑定值，改端口后立即跟随
-    val localIps = remember { NetworkUtils.getLocalIpAddresses() }
+    val localIps by manager.localIpAddresses.collectAsStateWithLifecycle()
     val primaryIp = localIps.firstOrNull() ?: "127.0.0.1"
     val boundPort by manager.serverPort.collectAsStateWithLifecycle()
     val displayPort = if (boundPort > 0) boundPort else settings.port
@@ -792,11 +792,13 @@ private fun DeviceItemCard(
             )
             if (deviceSessions.isNotEmpty()) {
                 for (session in deviceSessions) {
-                    InlineTransferProgress(
-                        session = session,
-                        onCancel = { onCancelTransfer(session.sessionId) },
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
-                    )
+                    key(session.sessionId) {
+                        InlineTransferProgress(
+                            session = session,
+                            onCancel = { onCancelTransfer(session.sessionId) },
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                        )
+                    }
                 }
             }
         }

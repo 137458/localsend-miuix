@@ -30,7 +30,7 @@ class TransferOutcomeTest {
     ) = TransferOutcome.aggregate(
         files = files,
         currentStatus = currentStatus,
-        allFailedMessage = "all-failed",
+        allFailedMessage = { "all-failed" },
         partialFailedMessage = { failed, total -> "partial $failed/$total" },
     )
 
@@ -61,7 +61,7 @@ class TransferOutcomeTest {
             TransferOutcome.aggregate(
                 files = files,
                 currentStatus = TransferStatus.InProgress,
-                allFailedMessage = "all-failed",
+                allFailedMessage = { "all-failed" },
                 partialFailedMessage = { failed, total -> "partial $failed/$total" },
             )
         assertEquals(TransferStatus.Failed, outcome.status)
@@ -79,7 +79,7 @@ class TransferOutcomeTest {
             TransferOutcome.aggregate(
                 files = files,
                 currentStatus = TransferStatus.InProgress,
-                allFailedMessage = "all-failed",
+                allFailedMessage = { "all-failed" },
                 partialFailedMessage = { failed, total -> "partial $failed/$total" },
             )
         assertEquals(TransferStatus.Completed, outcome.status)
@@ -96,7 +96,7 @@ class TransferOutcomeTest {
             TransferOutcome.aggregate(
                 files = files,
                 currentStatus = TransferStatus.Canceled,
-                allFailedMessage = "all-failed",
+                allFailedMessage = { error("canceled outcome must not resolve failure text") },
                 partialFailedMessage = { failed, total -> "partial $failed/$total" },
             )
         assertEquals(TransferStatus.Canceled, outcome.status)
@@ -126,6 +126,20 @@ class TransferOutcomeTest {
     }
 
     @Test
+    fun successfulOutcomeDoesNotResolveAllFailedMessage() {
+        val outcome =
+            TransferOutcome.aggregate(
+                files = listOf(FileItem(id = "1", name = "a.txt", size = 1, status = TransferStatus.Completed)),
+                currentStatus = TransferStatus.InProgress,
+                allFailedMessage = { error("successful outcome must not resolve failure text") },
+                partialFailedMessage = { failed, total -> "partial $failed/$total" },
+            )
+
+        assertEquals(TransferStatus.Completed, outcome.status)
+        assertNull(outcome.errorMessage)
+    }
+
+    @Test
     fun canceledSessionIsNotPartialFailureEvenWithFailedFile() {
         val files =
             listOf(
@@ -142,7 +156,7 @@ class TransferOutcomeTest {
             TransferOutcome.aggregate(
                 files = emptyList(),
                 currentStatus = TransferStatus.InProgress,
-                allFailedMessage = "nothing to send",
+                allFailedMessage = { "nothing to send" },
                 partialFailedMessage = { failed, total -> "partial $failed/$total" },
             )
         assertEquals(TransferStatus.Failed, outcome.status)
@@ -160,7 +174,7 @@ class TransferOutcomeTest {
             TransferOutcome.aggregate(
                 files = files,
                 currentStatus = TransferStatus.InProgress,
-                allFailedMessage = "all-failed",
+                allFailedMessage = { "all-failed" },
                 partialFailedMessage = { failed, total -> "partial $failed/$total" },
             )
         assertEquals(TransferStatus.Failed, outcome.status)
@@ -173,7 +187,7 @@ class TransferOutcomeTest {
             TransferOutcome.aggregate(
                 files = emptyList(),
                 currentStatus = TransferStatus.Canceled,
-                allFailedMessage = "all-failed",
+                allFailedMessage = { error("canceled outcome must not resolve failure text") },
                 partialFailedMessage = { failed, total -> "partial $failed/$total" },
             )
         assertEquals(TransferStatus.Canceled, outcome.status)

@@ -122,4 +122,9 @@ class LiveUpdatesCompatTest {
             LiveUpdatesCompat.promotionMode(sdkInt = 37, sdkIntFull = 3700000),
         )
     }
+
+    @Test
+    fun lockscreenNotificationsHideTransferDetailsByDefault() {
+        assertEquals(androidx.core.app.NotificationCompat.VISIBILITY_PRIVATE, LiveUpdatesCompat.LOCKSCREEN_VISIBILITY)
+    }
 }

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,7 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.localsend.miuix.R
 import org.localsend.miuix.manager.LocalSendManager
-import org.localsend.miuix.network.NetworkUtils
+import org.localsend.miuix.ui.util.resolveLocalIpSelection
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
@@ -59,9 +60,10 @@ fun WebShareDialog(
     val context = LocalContext.current
 
     val isSharing = shares.isNotEmpty()
-    val localIps = remember { NetworkUtils.getLocalIpAddresses() }
-    var selectedIp by remember(localIps) {
-        mutableStateOf(localIps.firstOrNull() ?: "127.0.0.1")
+    val localIps by manager.localIpAddresses.collectAsStateWithLifecycle()
+    var selectedIp by remember { mutableStateOf(localIps.firstOrNull() ?: "127.0.0.1") }
+    LaunchedEffect(localIps) {
+        selectedIp = resolveLocalIpSelection(selectedIp, localIps)
     }
     val scheme = if (settings.useHttps) "https" else "http"
     // 端口被占用时服务端会自动顺延，必须用真实监听端口生成链接，否则二维码/网址指向未监听的端口

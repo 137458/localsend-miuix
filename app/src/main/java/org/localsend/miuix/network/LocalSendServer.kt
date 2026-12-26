@@ -3,6 +3,7 @@ package org.localsend.miuix.network
 import android.content.Context
 import android.util.Log
 import io.ktor.http.ContentType
+import io.ktor.http.Cookie
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
@@ -22,6 +23,7 @@ import io.ktor.server.plugins.cors.routing.CORS
 import io.ktor.server.plugins.origin
 import io.ktor.server.request.receive
 import io.ktor.server.request.receiveChannel
+import io.ktor.server.request.receiveParameters
 import io.ktor.server.response.header
 import io.ktor.server.response.respond
 import io.ktor.server.response.respondOutputStream
@@ -32,6 +34,7 @@ import io.ktor.server.routing.routing
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -63,6 +66,8 @@ import java.io.File
 import java.io.InputStream
 import java.net.URLEncoder
 import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -78,7 +83,7 @@ data class IncomingDecision(
     }
 }
 
-class LocalSendServer(
+class LocalSendServer internal constructor(
     private val context: Context,
     private val scope: CoroutineScope,
     private val getPort: () -> Int,
@@ -93,52 +98,95 @@ class LocalSendServer(
     private val onDeviceDiscovered: (Device) -> Unit,
     private val onIncomingRequest: suspend (session: TransferSession) -> IncomingDecision,
     private val onSessionUpdated: (TransferSession) -> Unit,
+    private val onSessionWorkFinished: (sessionId: String) -> Unit = {},
     private val onCancelReceived: (sessionId: String, remoteIp: String) -> Unit = { _, _ -> },
     private val getSaveTextAsFile: () -> Boolean = { false },
     private val getAutoCategorizeMedia: () -> Boolean = { false },
+    private val pendingUploads: PendingUploads = PendingUploads(),
 ) {
     private var engine: ApplicationEngine? = null
     private val json = AppJson.default
     private val activeSessions = ConcurrentHashMap<String, TransferSession>()
     private val sessionTokens = ConcurrentHashMap<String, MutableMap<String, String>>() // sessionId -> (fileId -> token)
     private val downloadSessionIps = ConcurrentHashMap<String, String>() // Web Share 下载会话 -> 绑定来源 IP
+    private val webSharePinSessions = ConcurrentHashMap<String, WebSharePinSession>()
+    private val webSharePinRandom = SecureRandom()
     private val saveTargetWriter = SaveTargetWriter(context)
     private val rateLimiter = RequestRateLimiter()
-    private val pendingUploads = PendingUploads()
+    private val receiveConcurrencyGuard = ReceiveConcurrencyGuard(initiallyAcceptingRequests = false)
+    private val checksumDecisionReservations = HashSet<PendingUploads.Key>()
+    private val uploadAttemptIds = HashMap<PendingUploads.Key, PendingUploads.AttemptId>()
     private val pendingSweepScope = CoroutineScope(Dispatchers.IO)
     private var pendingSweepJob: Job? = null
+
+    private data class StoppedSession(
+        val session: TransferSession,
+        val notifyTerminalNow: Boolean,
+        val shouldPublishCancellation: Boolean,
+        val wasWaitingApproval: Boolean,
+        val reservedFileIds: Set<String>,
+    )
+
+    private data class WebSharePinSession(
+        val pin: String,
+        val remoteIp: String,
+        val expiresAt: Long,
+    )
 
     /**
      * 清理过期、中断、已完成或处于终端状态的残留接收会话，防止 activeSessions 死锁导致后续传输报 409。
      */
     private fun cleanStaleSessions(incomingIp: String? = null) {
         val now = System.currentTimeMillis()
-        val iterator = activeSessions.entries.iterator()
-        while (iterator.hasNext()) {
-            val (id, session) = iterator.next()
-            val isTerminal =
-                session.status == TransferStatus.Completed ||
-                    session.status == TransferStatus.Failed ||
-                    session.status == TransferStatus.Canceled
-            val isStale =
-                (now - session.lastActiveTime > 30_000L) ||
-                    (session.endTime?.let { now - it > 5_000L } ?: false)
-            val isSameSenderReconnecting =
-                incomingIp != null &&
-                    session.device.ip == incomingIp &&
-                    (session.status == TransferStatus.WaitingApproval || session.status == TransferStatus.Failed || (session.status != TransferStatus.InProgress && now - session.startTime > 10_000L))
+        val removed = mutableListOf<Triple<TransferSession, Boolean, Boolean>>()
+        receiveConcurrencyGuard.withSessionState {
+            val iterator = activeSessions.entries.iterator()
+            while (iterator.hasNext()) {
+                val (id, session) = iterator.next()
+                val isTerminal =
+                    session.status == TransferStatus.Completed ||
+                        session.status == TransferStatus.Failed ||
+                        session.status == TransferStatus.Canceled
+                val isSameSenderReconnecting =
+                    incomingIp != null &&
+                        session.device.ip == incomingIp &&
+                        session.status != TransferStatus.WaitingApproval &&
+                        session.status != TransferStatus.InProgress &&
+                        now - session.startTime > 10_000L
+                val hasChecksumDecision =
+                    checksumDecisionReservations.any { it.sessionId == id } || pendingUploads.inFlightFileIds(id).isNotEmpty()
 
-            if (isTerminal || isStale || isSameSenderReconnecting) {
-                iterator.remove()
-                sessionTokens.remove(id)
-                // 会话被清理/需要重新连接时不留下未确认的临时文件
-                pendingUploads.discardSession(id)
-                if (session.status == TransferStatus.WaitingApproval || session.status == TransferStatus.InProgress) {
-                    session.status = TransferStatus.Canceled
-                    session.endTime = now
-                    onSessionUpdated(session)
+                if (!hasChecksumDecision &&
+                    (
+                        (
+                            !pendingUploads.hasPendingSession(id) &&
+                                receiveConcurrencyGuard.shouldRemoveAsStale(id, session.lastActiveTime, session.endTime, now)
+                        ) ||
+                            (isTerminal && receiveConcurrencyGuard.canRemoveSession(id)) ||
+                            (isSameSenderReconnecting && receiveConcurrencyGuard.canRemoveSession(id))
+                    )
+                ) {
+                    iterator.remove()
+                    sessionTokens.remove(id)
+                    uploadAttemptIds.keys.removeIf { it.sessionId == id }
+                    val shouldPublishCancellation = session.status == TransferStatus.WaitingApproval || session.status == TransferStatus.InProgress
+                    if (shouldPublishCancellation) {
+                        session.status = TransferStatus.Canceled
+                        session.endTime = now
+                        session.files.forEach { file ->
+                            if (file.status != TransferStatus.Completed) file.status = TransferStatus.Canceled
+                        }
+                    }
+                    removed += Triple(session, receiveConcurrencyGuard.markTerminal(id), shouldPublishCancellation)
                 }
             }
+        }
+        removed.forEach { (session, notifyNow, shouldPublishCancellation) ->
+            // 会话已从 activeSessions 原子移除；不会再接受新的待确认文件。
+            pendingUploads.discardSession(session.sessionId)
+            if (shouldPublishCancellation) onSessionUpdated(session)
+            notifyTerminalIfIdle(session.sessionId, notifyNow)
+            receiveConcurrencyGuard.forgetSession(session.sessionId)
         }
     }
 
@@ -146,7 +194,7 @@ class LocalSendServer(
     private fun checkSessionFinished(
         session: TransferSession,
         sessionId: String,
-    ) {
+    ): Boolean {
         val allTerminal =
             session.files.all {
                 it.status == TransferStatus.Completed ||
@@ -159,7 +207,7 @@ class LocalSendServer(
                 TransferOutcome.aggregate(
                     files = session.files,
                     currentStatus = session.status,
-                    allFailedMessage = context.getString(R.string.msg_all_files_failed),
+                    allFailedMessage = { context.getString(R.string.msg_all_files_failed) },
                     partialFailedMessage = { failed, total ->
                         context.getString(R.string.msg_partial_files_failed, failed, total)
                     },
@@ -169,7 +217,10 @@ class LocalSendServer(
             session.endTime = System.currentTimeMillis()
             activeSessions.remove(sessionId)
             sessionTokens.remove(sessionId)
+            uploadAttemptIds.keys.removeIf { it.sessionId == sessionId }
+            return receiveConcurrencyGuard.markTerminal(sessionId)
         }
+        return false
     }
 
     /** 单文件到达终态：统一落状态、收敛进度与错误信息，再结算会话并通知界面。 */
@@ -180,16 +231,68 @@ class LocalSendServer(
         status: TransferStatus,
         error: String?,
     ) {
+        val notifyTerminalNow =
+            receiveConcurrencyGuard.withSessionState {
+                updateUploadFileLocked(session, sessionId, fileItem, status, error)
+            }
+        onSessionUpdated(session)
+        notifyTerminalIfIdle(sessionId, notifyTerminalNow)
+    }
+
+    private fun updateUploadFileLocked(
+        session: TransferSession,
+        sessionId: String,
+        fileItem: FileItem,
+        proposedStatus: TransferStatus,
+        proposedError: String?,
+    ): Boolean {
+        val status = if (session.status == TransferStatus.Canceled && proposedStatus != TransferStatus.Canceled) TransferStatus.Canceled else proposedStatus
         fileItem.status = status
-        fileItem.error = error
+        fileItem.error = if (status == TransferStatus.Canceled) null else proposedError
         if (status == TransferStatus.Completed) {
             fileItem.progress = 1f
             fileItem.bytesTransferred = fileItem.size
         } else {
             fileItem.progress = 0f
         }
-        checkSessionFinished(session, sessionId)
-        onSessionUpdated(session)
+        return checkSessionFinished(session, sessionId)
+    }
+
+    private fun notifyTerminalIfIdle(
+        sessionId: String,
+        notifyNow: Boolean,
+    ) {
+        if (notifyNow) {
+            receiveConcurrencyGuard.finishTerminal(sessionId)
+            onSessionWorkFinished(sessionId)
+            if (activeSessions[sessionId] == null) receiveConcurrencyGuard.forgetSession(sessionId)
+        }
+    }
+
+    private fun isCurrentUpload(
+        sessionId: String,
+        fileId: String,
+        token: String,
+        session: TransferSession,
+        fileItem: FileItem,
+        attemptId: PendingUploads.AttemptId,
+    ): Boolean =
+        activeSessions[sessionId] === session &&
+            session.status == TransferStatus.InProgress &&
+            sessionTokens[sessionId]?.get(fileId) == token &&
+            uploadAttemptIds[PendingUploads.Key(sessionId, fileId)] == attemptId &&
+            session.files.any { it === fileItem && it.id == fileId } &&
+            fileItem.status == TransferStatus.InProgress
+
+    private fun isCurrentUploadAttempt(
+        sessionId: String,
+        fileId: String,
+        token: String,
+        attemptId: PendingUploads.AttemptId,
+    ): Boolean {
+        val key = PendingUploads.Key(sessionId, fileId)
+        return uploadAttemptIds[key]?.let { it == attemptId }
+            ?: (pendingUploads.currentAttemptId(sessionId, fileId, token) == attemptId)
     }
 
     /** 服务端真实监听端口；0 表示尚未启动（端口可能被占用而顺延，消费方必须用真实值而非请求值）。 */
@@ -203,14 +306,29 @@ class LocalSendServer(
      * 半截文件由上传路由的取消分支负责删除，发送方收到明确的取消提示而非令牌错误。
      */
     fun cancelIncomingSession(sessionId: String) {
-        val session = activeSessions[sessionId] ?: return
-        if (session.status == TransferStatus.Canceled) return
-        session.status = TransferStatus.Canceled
-        session.endTime = System.currentTimeMillis()
-        session.files.forEach { file ->
-            if (file.status != TransferStatus.Completed) file.status = TransferStatus.Canceled
+        var session: TransferSession? = null
+        var notifyTerminalNow = false
+        var reservedFileIds = emptySet<String>()
+        receiveConcurrencyGuard.withSessionState {
+            val current = activeSessions[sessionId] ?: return@withSessionState
+            if (current.status == TransferStatus.Canceled || current.status == TransferStatus.Completed || current.status == TransferStatus.Failed) {
+                return@withSessionState
+            }
+            session = current
+            reservedFileIds = pendingUploads.inFlightFileIds(sessionId) + checksumDecisionReservations.filter { it.sessionId == sessionId }.map { it.fileId }
+            current.status = TransferStatus.Canceled
+            current.endTime = System.currentTimeMillis()
+            sessionTokens.remove(sessionId)
+            current.files.forEach { file ->
+                if (file.status != TransferStatus.Completed && file.id !in reservedFileIds) file.status = TransferStatus.Canceled
+            }
+            uploadAttemptIds.keys.removeIf { it.sessionId == sessionId && it.fileId !in reservedFileIds }
+            notifyTerminalNow = receiveConcurrencyGuard.markTerminal(sessionId)
         }
-        onSessionUpdated(session)
+        val canceled = session ?: return
+        pendingUploads.discardSession(sessionId, reservedFileIds)
+        onSessionUpdated(canceled)
+        notifyTerminalIfIdle(sessionId, notifyTerminalNow)
     }
 
     private val startLock = Any()
@@ -249,33 +367,32 @@ class LocalSendServer(
         synchronized(startLock) {
             if (engine != null || isStarting) return
             isStarting = true
-        }
-        try {
-            val requestedPort = getPort()
-            val portToUse = findAvailablePort(requestedPort)
-            boundPort = portToUse
-            // 上次进程被杀可能遗留待确认临时文件：启动时按专有命名规则与范围上限清理。
-            // 在监听端口前同步执行，避免与随后开始的传输并发而误删正在写入的临时文件。
-            runCatching { saveTargetWriter.sweepOrphanedTempFiles(getSaveTarget()) }
             try {
-                if (getUseHttps()) startHttps(portToUse) else startHttp(portToUse)
-            } catch (e: Exception) {
-                Log.w(TAG, "start server on port $portToUse failed", e)
-                // Retry with a fallback port if needed
-                val fallbackPort = findAvailablePort(portToUse + 1)
-                boundPort = fallbackPort
+                val requestedPort = getPort()
+                val portToUse = findAvailablePort(requestedPort)
+                boundPort = portToUse
+                // 上次进程被杀可能遗留待确认临时文件：启动时按专有命名规则与范围上限清理。
+                // 在监听端口前同步执行，避免与随后开始的传输并发而误删正在写入的临时文件。
+                runCatching { saveTargetWriter.sweepOrphanedTempFiles() }
                 try {
-                    if (getUseHttps()) startHttps(fallbackPort) else startHttp(fallbackPort)
-                } catch (retryEx: Exception) {
-                    Log.e(TAG, "start server on fallback port $fallbackPort failed", retryEx)
-                    boundPort = 0
+                    if (getUseHttps()) startHttps(portToUse) else startHttp(portToUse)
+                } catch (e: Exception) {
+                    Log.w(TAG, "start server on port $portToUse failed", e)
+                    // Retry with a fallback port if needed
+                    val fallbackPort = findAvailablePort(portToUse + 1)
+                    boundPort = fallbackPort
+                    try {
+                        if (getUseHttps()) startHttps(fallbackPort) else startHttp(fallbackPort)
+                    } catch (retryEx: Exception) {
+                        Log.e(TAG, "start server on fallback port $fallbackPort failed", retryEx)
+                        boundPort = 0
+                    }
                 }
-            }
-            if (engine != null) {
-                startPendingSweep()
-            }
-        } finally {
-            synchronized(startLock) {
+                if (engine != null) {
+                    receiveConcurrencyGuard.setAcceptingRequests(true)
+                    startPendingSweep()
+                }
+            } finally {
                 isStarting = false
             }
         }
@@ -344,6 +461,36 @@ class LocalSendServer(
 
     fun stop() {
         synchronized(startLock) {
+            val stoppedSessions =
+                receiveConcurrencyGuard.withSessionState {
+                    receiveConcurrencyGuard.setAcceptingRequests(false)
+                    val now = System.currentTimeMillis()
+                    activeSessions.values.map { session ->
+                        val reservedFileIds = pendingUploads.inFlightFileIds(session.sessionId) + checksumDecisionReservations.filter { it.sessionId == session.sessionId }.map { it.fileId }
+                        val wasWaitingApproval = session.status == TransferStatus.WaitingApproval
+                        val shouldPublishCancellation =
+                            session.status != TransferStatus.Completed &&
+                                session.status != TransferStatus.Failed &&
+                                session.status != TransferStatus.Canceled
+                        if (shouldPublishCancellation) {
+                            session.status = TransferStatus.Canceled
+                            session.endTime = now
+                            session.files.forEach { file ->
+                                if (file.status != TransferStatus.Completed && file.id !in reservedFileIds) file.status = TransferStatus.Canceled
+                            }
+                        }
+                        uploadAttemptIds.keys.removeIf { it.sessionId == session.sessionId && it.fileId !in reservedFileIds }
+                        activeSessions.remove(session.sessionId)
+                        sessionTokens.remove(session.sessionId)
+                        StoppedSession(
+                            session = session,
+                            notifyTerminalNow = receiveConcurrencyGuard.markTerminal(session.sessionId),
+                            shouldPublishCancellation = shouldPublishCancellation,
+                            wasWaitingApproval = wasWaitingApproval,
+                            reservedFileIds = reservedFileIds,
+                        )
+                    }
+                }
             try {
                 engine?.stop(200, 500)
             } catch (ignored: Exception) {
@@ -354,11 +501,19 @@ class LocalSendServer(
             pendingSweepJob?.cancel()
             pendingSweepJob = null
             // 服务停止时不留下任何未确认的临时文件
-            pendingUploads.discardAll()
-            activeSessions.clear()
-            sessionTokens.clear()
+            val reservedKeys =
+                receiveConcurrencyGuard.withSessionState {
+                    checksumDecisionReservations.toSet() +
+                        stoppedSessions.flatMap { stopped -> stopped.reservedFileIds.map { fileId -> PendingUploads.Key(stopped.session.sessionId, fileId) } }
+                }
+            pendingUploads.discardAll(reservedKeys)
             rateLimiter.clear()
             saveTargetWriter.clearAllocatedNames()
+            stoppedSessions.forEach { stopped ->
+                if (stopped.shouldPublishCancellation) onSessionUpdated(stopped.session)
+                if (stopped.wasWaitingApproval) onCancelReceived(stopped.session.sessionId, stopped.session.device.ip)
+                notifyTerminalIfIdle(stopped.session.sessionId, stopped.notifyTerminalNow)
+            }
         }
     }
 
@@ -379,14 +534,29 @@ class LocalSendServer(
         for (entry in expired) {
             val session = activeSessions[entry.sessionId] ?: continue
             val fileItem = session.files.firstOrNull { it.id == entry.fileId } ?: continue
-            Log.w(TAG, "Pending upload expired without confirmation: '${fileItem.name}' (session=${entry.sessionId})")
-            finishUploadFile(
-                session,
-                entry.sessionId,
-                fileItem,
-                TransferStatus.Failed,
-                context.getString(R.string.msg_checksum_confirm_timeout),
-            )
+            var sessionUpdated = false
+            var notifyTerminalNow = false
+            receiveConcurrencyGuard.withSessionState {
+                if (activeSessions[entry.sessionId] === session &&
+                    uploadAttemptIds[PendingUploads.Key(entry.sessionId, entry.fileId)] == entry.attemptId
+                ) {
+                    uploadAttemptIds.remove(PendingUploads.Key(entry.sessionId, entry.fileId), entry.attemptId)
+                    notifyTerminalNow =
+                        updateUploadFileLocked(
+                            session,
+                            entry.sessionId,
+                            fileItem,
+                            TransferStatus.Failed,
+                            context.getString(R.string.msg_checksum_confirm_timeout),
+                        )
+                    sessionUpdated = true
+                }
+            }
+            if (sessionUpdated) {
+                Log.w(TAG, "Pending upload expired without confirmation: '${fileItem.name}' (session=${entry.sessionId})")
+                onSessionUpdated(session)
+                notifyTerminalIfIdle(entry.sessionId, notifyTerminalNow)
+            }
         }
     }
 
@@ -410,10 +580,51 @@ class LocalSendServer(
             null
         }
 
-    /** 校验 PIN：未配置 PIN 视为放行；配置后要求查询参数 ?pin= 精确匹配，否则回 401。 */
-    private fun pinOk(pinFromRequest: String?): Boolean {
+    /** Protocol clients may continue using ?pin=; browser sessions use an opaque, server-local cookie. */
+    private fun pinOk(
+        pinFromRequest: String?,
+        browserSessionToken: String? = null,
+        remoteIp: String,
+    ): Boolean {
         val required = getPin()
-        return required.isNullOrEmpty() || (required == pinFromRequest)
+        if (required.isNullOrEmpty() || required == pinFromRequest) return true
+        val session = browserSessionToken?.let(webSharePinSessions::get) ?: return false
+        if (session.expiresAt <= System.currentTimeMillis()) {
+            webSharePinSessions.remove(browserSessionToken, session)
+            return false
+        }
+        if (session.pin != required || !WebShareHtmlRenderer.isSameIp(session.remoteIp, remoteIp)) {
+            webSharePinSessions.remove(browserSessionToken, session)
+            return false
+        }
+        return true
+    }
+
+    private fun createWebSharePinSession(
+        pin: String,
+        remoteIp: String,
+    ): String {
+        val now = System.currentTimeMillis()
+        synchronized(webSharePinSessions) {
+            webSharePinSessions.entries.removeIf { it.value.expiresAt <= now }
+            while (webSharePinSessions.size >= MAX_WEB_SHARE_PIN_SESSIONS) {
+                val oldest = webSharePinSessions.entries.minByOrNull { it.value.expiresAt } ?: break
+                webSharePinSessions.remove(oldest.key, oldest.value)
+            }
+            val bytes = ByteArray(WEB_SHARE_PIN_TOKEN_BYTES)
+            var token: String
+            do {
+                webSharePinRandom.nextBytes(bytes)
+                token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+            } while (webSharePinSessions.containsKey(token))
+            webSharePinSessions[token] = WebSharePinSession(pin, remoteIp, now + WEB_SHARE_PIN_SESSION_TTL_MS)
+            return token
+        }
+    }
+
+    private fun ApplicationCall.disableWebSharePageCaching() {
+        response.header("Cache-Control", "no-store")
+        response.header("Referrer-Policy", "no-referrer")
     }
 
     private fun Application.configureRouting() {
@@ -421,15 +632,62 @@ class LocalSendServer(
             // 协议 §5.1：Web Share 浏览器入口页，展示待共享文件并允许逐个下载与复制文本
             get("/") {
                 val copy = WebShareCopy.fromAcceptLanguage(call.request.headers[HttpHeaders.AcceptLanguage])
+                call.disableWebSharePageCaching()
+                if (!pinOk(null, call.request.cookies[WEB_SHARE_PIN_COOKIE], call.request.origin.remoteHost)) {
+                    call.respondText(
+                        WebShareHtmlRenderer.buildPinRequiredHtml(copy),
+                        ContentType.Text.Html,
+                        HttpStatusCode.Unauthorized,
+                    )
+                    return@get
+                }
                 val shares = getShares()
                 val session = shares.firstOrNull()
                 val html = WebShareHtmlRenderer.buildWebShareHtml(getLocalDevice().alias, session, copy)
                 call.respondText(html, ContentType.Text.Html)
             }
 
+            post("/") {
+                call.disableWebSharePageCaching()
+                val remoteIp = call.request.origin.remoteHost
+                if (rateLimiter.tooFrequent(remoteIp)) {
+                    call.respond(HttpStatusCode.TooManyRequests, "Too many requests")
+                    return@post
+                }
+                val requiredPin = getPin()
+                val submittedPin = call.receiveParameters()["pin"]
+                if (!requiredPin.isNullOrEmpty() && requiredPin != submittedPin) {
+                    val copy = WebShareCopy.fromAcceptLanguage(call.request.headers[HttpHeaders.AcceptLanguage])
+                    call.respondText(
+                        WebShareHtmlRenderer.buildPinRequiredHtml(copy),
+                        ContentType.Text.Html,
+                        HttpStatusCode.Unauthorized,
+                    )
+                    return@post
+                }
+                if (!requiredPin.isNullOrEmpty()) {
+                    val token = createWebSharePinSession(requiredPin, remoteIp)
+                    call.response.cookies.append(
+                        Cookie(
+                            name = WEB_SHARE_PIN_COOKIE,
+                            value = token,
+                            path = "/",
+                            maxAge = WEB_SHARE_PIN_COOKIE_MAX_AGE_SECONDS,
+                            httpOnly = true,
+                            secure =
+                                call.request.origin.scheme
+                                    .equals("https", ignoreCase = true),
+                            extensions = mapOf("SameSite" to "Strict"),
+                        ),
+                    )
+                }
+                call.response.header(HttpHeaders.Location, "/")
+                call.respond(HttpStatusCode.SeeOther)
+            }
+
             // 协议 §5.2：接收方请求文件元数据（支持 ?sessionId= 避免刷新后丢失会话）
             post(LocalSendRoutes.PREPARE_DOWNLOAD) {
-                if (!pinOk(call.request.queryParameters["pin"])) {
+                if (!pinOk(call.request.queryParameters["pin"], call.request.cookies[WEB_SHARE_PIN_COOKIE], call.request.origin.remoteHost)) {
                     call.respond(HttpStatusCode.Unauthorized, "Request is unauthorized")
                     return@post
                 }
@@ -590,7 +848,7 @@ class LocalSendServer(
             }
 
             post(LocalSendRoutes.PREPARE_UPLOAD) {
-                if (!pinOk(call.request.queryParameters["pin"])) {
+                if (!pinOk(call.request.queryParameters["pin"], call.request.cookies[WEB_SHARE_PIN_COOKIE], call.request.origin.remoteHost)) {
                     call.respond(HttpStatusCode.Unauthorized, "Request is unauthorized")
                     return@post
                 }
@@ -641,64 +899,121 @@ class LocalSendServer(
                         status = TransferStatus.WaitingApproval,
                     )
 
-                activeSessions[sessionId] = session
-                onSessionUpdated(session)
+                if (!receiveConcurrencyGuard.tryReservePrepare { activeSessions.isNotEmpty() }) {
+                    call.respond(HttpStatusCode.Conflict, "Blocked by another session")
+                    return@post
+                }
+                val workStarted =
+                    try {
+                        receiveConcurrencyGuard.withSessionState {
+                            if (!receiveConcurrencyGuard.isAcceptingRequests()) return@withSessionState false
+                            activeSessions[sessionId] = session
+                            receiveConcurrencyGuard.markApprovalInFlight(sessionId)
+                            val started = receiveConcurrencyGuard.beginWork(sessionId) { activeSessions[sessionId] === session }
+                            if (!started) {
+                                activeSessions.remove(sessionId)
+                                receiveConcurrencyGuard.finishApproval(sessionId)
+                            }
+                            started
+                        }
+                    } finally {
+                        receiveConcurrencyGuard.releasePrepare()
+                    }
+                if (!workStarted) {
+                    call.respond(HttpStatusCode.Conflict, "Blocked by another session")
+                    return@post
+                }
 
-                val approval =
-                    if (AcceptPolicy.shouldAutoAccept(
-                            quickSave = isQuickSave(),
-                            favoritesOnly = isQuickSaveFavoritesOnly(),
-                            isFavorite = isFavoriteDevice(senderDevice),
+                try {
+                    onSessionUpdated(session)
+                    val approval =
+                        if (AcceptPolicy.shouldAutoAccept(
+                                quickSave = isQuickSave(),
+                                favoritesOnly = isQuickSaveFavoritesOnly(),
+                                isFavorite = isFavoriteDevice(senderDevice),
+                            )
+                        ) {
+                            IncomingDecision.AcceptAll
+                        } else {
+                            onIncomingRequest(session)
+                        }
+                    receiveConcurrencyGuard.finishApproval(sessionId)
+
+                    var decision: PrepareUploadDecision? = null
+                    var applied = false
+                    var respondNoContent = false
+                    var notifyTerminalNow = false
+                    receiveConcurrencyGuard.withSessionState {
+                        if (receiveConcurrencyGuard.canApplyApprovalResult(
+                                sessionIsActive = activeSessions[sessionId] === session,
+                                sessionIsCanceled = session.status == TransferStatus.Canceled,
+                            )
+                        ) {
+                            if (approval.accepted) {
+                                val acceptedDecision =
+                                    resolvePrepareUploadDecision(
+                                        files = fileItems,
+                                        saveTextAsFile = getSaveTextAsFile(),
+                                        allowedFileIds = approval.selectedFileIds,
+                                    )
+                                decision = acceptedDecision
+                                session.totalBytes = calculateEffectiveTotalBytes(fileItems, approval.selectedFileIds)
+                                if (acceptedDecision.shouldRespondNoContent) {
+                                    session.status = TransferStatus.Completed
+                                    session.transferredBytes = session.totalBytes
+                                    session.endTime = System.currentTimeMillis()
+                                    activeSessions.remove(sessionId)
+                                    sessionTokens.remove(sessionId)
+                                    notifyTerminalNow = receiveConcurrencyGuard.markTerminal(sessionId)
+                                    respondNoContent = true
+                                } else {
+                                    session.status = TransferStatus.InProgress
+                                    session.transferredBytes = fileItems.filter { it.status == TransferStatus.Completed }.sumOf { it.bytesTransferred }
+                                    sessionTokens[sessionId] = acceptedDecision.tokenMap.toMutableMap()
+                                }
+                                applied = true
+                            } else {
+                                session.status = TransferStatus.Canceled
+                                session.endTime = System.currentTimeMillis()
+                                activeSessions.remove(sessionId)
+                                sessionTokens.remove(sessionId)
+                                notifyTerminalNow = receiveConcurrencyGuard.markTerminal(sessionId)
+                                applied = true
+                            }
+                        }
+                    }
+
+                    if (!applied) {
+                        call.respond(
+                            HttpStatusCode.Forbidden,
+                            mapOf("message" to ProtocolMessages.CANCELED_BY_RECEIVER),
                         )
-                    ) {
-                        IncomingDecision.AcceptAll
                     } else {
-                        onIncomingRequest(session)
-                    }
-
-                if (approval.accepted) {
-                    val decision =
-                        resolvePrepareUploadDecision(
-                            files = fileItems,
-                            saveTextAsFile = getSaveTextAsFile(),
-                            allowedFileIds = approval.selectedFileIds,
-                        )
-                    session.totalBytes = calculateEffectiveTotalBytes(fileItems, approval.selectedFileIds)
-                    if (decision.shouldRespondNoContent) {
-                        session.status = TransferStatus.Completed
-                        session.transferredBytes = session.totalBytes
-                        session.endTime = System.currentTimeMillis()
-                        activeSessions.remove(sessionId)
-                        sessionTokens.remove(sessionId)
                         onSessionUpdated(session)
-                        call.respond(HttpStatusCode.NoContent)
-                        return@post
+                        val acceptedDecision = decision
+                        if (respondNoContent) {
+                            call.respond(HttpStatusCode.NoContent)
+                        } else if (approval.accepted && acceptedDecision != null) {
+                            call.respond(
+                                PrepareUploadResponseDto(
+                                    sessionId = sessionId,
+                                    files = acceptedDecision.tokenMap,
+                                ),
+                            )
+                        } else {
+                            // 用户拒绝与接收方取消共用 403，但发送方需能区分两种原因。
+                            call.respond(
+                                HttpStatusCode.Forbidden,
+                                mapOf("message" to prepareUploadRejectionMessage(canceledByReceiver = false)),
+                            )
+                        }
                     }
-
-                    session.status = TransferStatus.InProgress
-                    session.transferredBytes = fileItems.filter { it.status == TransferStatus.Completed }.sumOf { it.bytesTransferred }
-                    sessionTokens[sessionId] = decision.tokenMap.toMutableMap()
-                    onSessionUpdated(session)
-
-                    call.respond(
-                        PrepareUploadResponseDto(
-                            sessionId = sessionId,
-                            files = decision.tokenMap,
-                        ),
-                    )
-                } else {
-                    // 接收方主动取消与用户显式拒绝共用 403，但文案必须可区分：
-                    // 发送方据 CANCELED_BY_RECEIVER 提示“对方已取消”，否则会被当成误导性的令牌/来源错误
-                    val canceledByReceiver = session.status == TransferStatus.Canceled
-                    session.status = TransferStatus.Canceled
-                    session.endTime = System.currentTimeMillis()
-                    activeSessions.remove(sessionId)
-                    sessionTokens.remove(sessionId)
-                    onSessionUpdated(session)
-                    call.respond(
-                        HttpStatusCode.Forbidden,
-                        mapOf("message" to prepareUploadRejectionMessage(canceledByReceiver)),
-                    )
+                    notifyTerminalIfIdle(sessionId, notifyTerminalNow)
+                } finally {
+                    receiveConcurrencyGuard.finishApproval(sessionId)
+                    if (receiveConcurrencyGuard.finishWork(sessionId)) {
+                        notifyTerminalIfIdle(sessionId, notifyNow = true)
+                    }
                 }
             }
 
@@ -728,21 +1043,52 @@ class LocalSendServer(
                     return@post
                 }
 
-                val saveTarget = getSaveTarget()
-                // 发送方通过自定义扩展头请求校验；官方发送端不会发送，行为与原来一致。
-                // "1" = 旧版发送方，只要回报摘要并立即转正；"2" = 新版，暂存待确认后再转正
+                // "1" requests a digest only; "2" defers promotion until the sender confirms it.
                 val checksumRequest = call.request.headers[ChecksumHeaders.REQUEST]
                 val requestChecksumDigest =
                     checksumRequest == ChecksumHeaders.REQUEST_REPORT_ONLY ||
                         checksumRequest == ChecksumHeaders.REQUEST_DEFERRED
                 val deferredCommit = checksumRequest == ChecksumHeaders.REQUEST_DEFERRED
-                // 同一文件的上传重试先清掉上一轮的待确认临时文件，避免残留（此时新文件尚未写入）
-                if (deferredCommit) pendingUploads.discardForFile(sessionId, fileId)
-
-                fileItem.status = TransferStatus.InProgress
-                fileItem.bytesTransferred = 0L
-
+                val saveTarget = getSaveTarget()
+                val key = PendingUploads.Key(sessionId, fileId)
+                var uploadAttemptId: PendingUploads.AttemptId? = null
+                var previousAttemptId: PendingUploads.AttemptId? = null
+                val uploadAcquired =
+                    receiveConcurrencyGuard.tryAcquireUpload(sessionId, fileId) {
+                        val currentSession = activeSessions[sessionId]
+                        val currentFile = currentSession?.files?.firstOrNull { it.id == fileId }
+                        currentSession != null &&
+                            currentFile != null &&
+                            currentSession === session &&
+                            currentSession.status == TransferStatus.InProgress &&
+                            currentFile === fileItem &&
+                            sessionTokens[sessionId]?.get(fileId) == token &&
+                            key !in checksumDecisionReservations &&
+                            isIpMatch &&
+                            isUploadFileAcceptable(currentFile.status) &&
+                            receiveConcurrencyGuard
+                                .beginWork(sessionId) {
+                                    activeSessions[sessionId] === session && session.status == TransferStatus.InProgress
+                                }.also { started ->
+                                    if (started) {
+                                        previousAttemptId = pendingUploads.currentAttemptId(sessionId, fileId, token)
+                                        val newAttemptId = PendingUploads.AttemptId(UUID.randomUUID().toString())
+                                        uploadAttemptId = newAttemptId
+                                        uploadAttemptIds[key] = newAttemptId
+                                        fileItem.status = TransferStatus.InProgress
+                                        fileItem.bytesTransferred = 0L
+                                        fileItem.mediaStoreUri = null
+                                    }
+                                }
+                    }
+                if (!uploadAcquired) {
+                    call.respond(HttpStatusCode.Conflict, "Upload already in progress")
+                    return@post
+                }
+                val attemptId = checkNotNull(uploadAttemptId)
                 try {
+                    // The old upload was invalidated under the session lock; discard only that exact attempt.
+                    previousAttemptId?.let { pendingUploads.discardForFile(sessionId, fileId, it) }
                     val checksum =
                         withContext(Dispatchers.IO) {
                             var digest: MessageDigest? =
@@ -811,8 +1157,6 @@ class LocalSendServer(
                             if (textBuffer != null && textBuffer.size() > 0) {
                                 fileItem.textContent = textBuffer.toString(Charsets.UTF_8.name())
                             }
-                            // MediaStore 路径：写入完成后清除 IS_PENDING，使文件立即可见；待确认路径保留 pending
-                            if (!deferredCommit) saveTargetWriter.confirmMediaStoreWrite(fileItem)
                             digest?.digest()?.let { Sha256.hex(it) }
                         }
 
@@ -835,17 +1179,33 @@ class LocalSendServer(
                     if (deferredCommit) {
                         // 发送方要求回报摘要：文件暂存未转正，等发送方确认一致后再 commit，否则 reject 或保鲜期清理
                         val reportedSha256 = checksum ?: error("checksum digest unavailable")
-                        pendingUploads.register(
-                            PendingUploads.Entry(
-                                sessionId = sessionId,
-                                fileId = fileId,
-                                token = token,
-                                deviceIp = session.device.ip,
-                                createdAt = System.currentTimeMillis(),
-                                commitAction = { saveTargetWriter.finishDeferredWrite(fileItem, saveTarget) },
-                                discardAction = { saveTargetWriter.deleteSavedFile(fileItem, saveTarget) },
-                            ),
-                        )
+                        val deferredWrite =
+                            saveTargetWriter.captureDeferredWrite(fileItem, saveTarget)
+                                ?: error("Deferred upload did not retain its saved file")
+                        val registered =
+                            receiveConcurrencyGuard.completeUpload(
+                                isCurrent = { isCurrentUpload(sessionId, fileId, token, session, fileItem, attemptId) },
+                                publish = {
+                                    pendingUploads.register(
+                                        PendingUploads.Entry(
+                                            sessionId = sessionId,
+                                            fileId = fileId,
+                                            token = token,
+                                            attemptId = attemptId,
+                                            deviceIp = session.device.ip,
+                                            createdAt = System.currentTimeMillis(),
+                                            commitAction = deferredWrite::commit,
+                                            discardAction = deferredWrite::discard,
+                                        ),
+                                    )
+                                },
+                                complete = {},
+                                discard = { pendingUploads.discardForFile(sessionId, fileId, attemptId) },
+                            )
+                        if (!registered) {
+                            call.respond(HttpStatusCode.Forbidden, mapOf("message" to ProtocolMessages.CANCELED_BY_RECEIVER))
+                            return@post
+                        }
                         uploadSuccessHeaders(
                             httpVersion = call.request.origin.version,
                             reportedSha256 = reportedSha256,
@@ -857,7 +1217,26 @@ class LocalSendServer(
                         return@post
                     }
 
-                    finishUploadFile(session, sessionId, fileItem, TransferStatus.Completed, null)
+                    var notifyTerminalNow = false
+                    val completed =
+                        receiveConcurrencyGuard.completeUpload(
+                            isCurrent = { isCurrentUpload(sessionId, fileId, token, session, fileItem, attemptId) },
+                            publish = {
+                                if (saveTarget is SaveTarget.MediaStoreTarget && !saveTargetWriter.confirmMediaStoreWrite(fileItem)) {
+                                    error("Failed to publish the received file")
+                                }
+                            },
+                            complete = {
+                                notifyTerminalNow = updateUploadFileLocked(session, sessionId, fileItem, TransferStatus.Completed, null)
+                            },
+                            discard = { saveTargetWriter.deleteSavedFile(fileItem, saveTarget) },
+                        )
+                    if (!completed) {
+                        call.respond(HttpStatusCode.Forbidden, mapOf("message" to ProtocolMessages.CANCELED_BY_RECEIVER))
+                        return@post
+                    }
+                    onSessionUpdated(session)
+                    notifyTerminalIfIdle(sessionId, notifyTerminalNow)
 
                     uploadSuccessHeaders(
                         httpVersion = call.request.origin.version,
@@ -869,7 +1248,7 @@ class LocalSendServer(
                     // 协议 §4.3：成功上传返回 200 空 body
                     call.respond(HttpStatusCode.OK)
                 } catch (e: Throwable) {
-                    pendingUploads.discardForFile(sessionId, fileId)
+                    pendingUploads.discardForFile(sessionId, fileId, attemptId)
                     saveTargetWriter.deleteSavedFile(fileItem, saveTarget)
                     if (session.status == TransferStatus.Canceled) {
                         finishUploadFile(session, sessionId, fileItem, TransferStatus.Canceled, null)
@@ -885,41 +1264,55 @@ class LocalSendServer(
                         finishUploadFile(session, sessionId, fileItem, TransferStatus.Failed, failureMessage)
                         call.respond(HttpStatusCode.InternalServerError, mapOf("message" to failureMessage))
                     }
+                } finally {
+                    receiveConcurrencyGuard.releaseUpload(sessionId, fileId)
+                    if (receiveConcurrencyGuard.finishWork(sessionId)) {
+                        notifyTerminalIfIdle(sessionId, notifyNow = true)
+                    }
                 }
             }
 
             post(LocalSendRoutes.CANCEL) {
                 val sessionId = call.request.queryParameters["sessionId"]
                 val remoteIp = call.request.origin.remoteHost
-
-                // 等待审批的会话：上游允许不带 sessionId，仅按来源 IP 匹配，取消应立即结束挂起的审批
-                val pending = findPendingCancelTarget(activeSessions.values, sessionId, remoteIp)
-                if (pending != null) {
-                    activeSessions.remove(pending.sessionId)
-                    sessionTokens.remove(pending.sessionId)
-                    pendingUploads.discardSession(pending.sessionId)
-                    pending.status = TransferStatus.Canceled
-                    pending.endTime = System.currentTimeMillis()
-                    pending.files.forEach { file ->
-                        if (file.status != TransferStatus.Completed) file.status = TransferStatus.Canceled
+                var canceledSession: TransferSession? = null
+                var canceledReservedFileIds = emptySet<String>()
+                var notifyTerminalNow = false
+                val wasPendingApproval =
+                    receiveConcurrencyGuard.withSessionState {
+                        // 等待审批的会话：上游允许不带 sessionId，仅按来源 IP 匹配，取消应立即结束挂起的审批
+                        val target = findPendingCancelTarget(activeSessions.values, sessionId, remoteIp)
+                        val matchedPending = target != null
+                        val active = target ?: sessionId?.let { activeSessions[it] }
+                        if (active == null || !WebShareHtmlRenderer.isSameIp(remoteIp, active.device.ip)) {
+                            false
+                        } else {
+                            canceledReservedFileIds =
+                                pendingUploads.inFlightFileIds(active.sessionId) +
+                                checksumDecisionReservations.filter { it.sessionId == active.sessionId }.map { it.fileId }
+                            activeSessions.remove(active.sessionId)
+                            sessionTokens.remove(active.sessionId)
+                            active.status = TransferStatus.Canceled
+                            active.endTime = System.currentTimeMillis()
+                            active.files.forEach { file ->
+                                if (file.status != TransferStatus.Completed && file.id !in canceledReservedFileIds) {
+                                    file.status = TransferStatus.Canceled
+                                }
+                            }
+                            uploadAttemptIds.keys.removeIf { it.sessionId == active.sessionId && it.fileId !in canceledReservedFileIds }
+                            canceledSession = active
+                            notifyTerminalNow = receiveConcurrencyGuard.markTerminal(active.sessionId)
+                            matchedPending
+                        }
                     }
-                    onCancelReceived(pending.sessionId, remoteIp)
-                    onSessionUpdated(pending)
-                    call.respond(HttpStatusCode.OK)
-                    return@post
-                }
 
-                val active = sessionId?.let { activeSessions[it] }
-                if (active != null && WebShareHtmlRenderer.isSameIp(remoteIp, active.device.ip)) {
-                    activeSessions.remove(active.sessionId)
-                    sessionTokens.remove(active.sessionId)
-                    pendingUploads.discardSession(active.sessionId)
-                    active.status = TransferStatus.Canceled
-                    active.endTime = System.currentTimeMillis()
-                    active.files.forEach { file ->
-                        if (file.status != TransferStatus.Completed) file.status = TransferStatus.Canceled
-                    }
-                    onSessionUpdated(active)
+                val canceled = canceledSession
+                if (canceled != null) {
+                    // work 计数与状态门控已阻止新的落盘/注册；先移除现存 pending，再通知界面。
+                    pendingUploads.discardSession(canceled.sessionId, canceledReservedFileIds)
+                    if (wasPendingApproval) onCancelReceived(canceled.sessionId, remoteIp)
+                    onSessionUpdated(canceled)
+                    notifyTerminalIfIdle(canceled.sessionId, notifyTerminalNow)
                 } else if (sessionId != null) {
                     // 会话不在本机（对端取消其接收会话）：上游发 CancelReceived 事件，让应用停止对应的外发传输
                     onCancelReceived(sessionId, remoteIp)
@@ -948,6 +1341,7 @@ class LocalSendServer(
         val token: String,
         val session: TransferSession?,
         val fileItem: FileItem?,
+        val attemptId: PendingUploads.AttemptId?,
     )
 
     /**
@@ -964,32 +1358,39 @@ class LocalSendServer(
             return null
         }
 
-        val session = activeSessions[sessionId]
-        if (session != null) {
-            val expectedToken = sessionTokens[sessionId]?.get(fileId)
-            val isIpMatch = WebShareHtmlRenderer.isSameIp(call.request.origin.remoteHost, session.device.ip)
-            if (expectedToken == null || expectedToken != token || !isIpMatch) {
-                call.respond(HttpStatusCode.Forbidden, "Invalid token or IP address")
-                return null
+        val requestIp = call.request.origin.remoteHost
+        val liveScope =
+            receiveConcurrencyGuard.withSessionState {
+                val session = activeSessions[sessionId] ?: return@withSessionState null
+                if (sessionTokens[sessionId]?.get(fileId) != token || !WebShareHtmlRenderer.isSameIp(requestIp, session.device.ip)) {
+                    return@withSessionState null
+                }
+                val fileItem = session.files.firstOrNull { it.id == fileId }
+                val attemptId = pendingUploads.currentAttemptId(sessionId, fileId, token)
+                ChecksumRequestScope(sessionId, fileId, token, session, fileItem, attemptId)
             }
-            val fileItem = session.files.firstOrNull { it.id == fileId }
-            if (fileItem == null) {
+        if (liveScope != null) {
+            if (liveScope.fileItem == null) {
                 call.respond(HttpStatusCode.NotFound, "File metadata not found in session")
                 return null
             }
-            return ChecksumRequestScope(sessionId, fileId, token, session, fileItem)
+            return liveScope
         }
 
-        val ownerIp = withContext(Dispatchers.IO) { pendingUploads.ownerIp(sessionId, fileId, token) }
-        if (ownerIp == null) {
-            call.respond(HttpStatusCode.NotFound, "Pending upload not found")
+        val owner = pendingUploads.decisionOwner(sessionId, fileId, token)
+        if (owner == null) {
+            if (activeSessions[sessionId] != null) {
+                call.respond(HttpStatusCode.Forbidden, "Invalid token or IP address")
+            } else {
+                call.respond(HttpStatusCode.NotFound, "Pending upload not found")
+            }
             return null
         }
-        if (!WebShareHtmlRenderer.isSameIp(call.request.origin.remoteHost, ownerIp)) {
+        if (!WebShareHtmlRenderer.isSameIp(requestIp, owner.ownerIp)) {
             call.respond(HttpStatusCode.Forbidden, "Invalid token or IP address")
             return null
         }
-        return ChecksumRequestScope(sessionId, fileId, token, null, null)
+        return ChecksumRequestScope(sessionId, fileId, token, null, null, owner.attemptId)
     }
 
     private suspend fun resolveChecksumDecision(
@@ -997,41 +1398,119 @@ class LocalSendServer(
         commit: Boolean,
     ) {
         val scope = authorizeChecksumRequest(call) ?: return
-
-        if (commit) {
-            val result = withContext(Dispatchers.IO) { pendingUploads.commit(scope.sessionId, scope.fileId, scope.token) }
-            when (result.state) {
-                CommitState.COMMITTED -> {
-                    finishChecksumFile(scope, TransferStatus.Completed, null)
-                    call.respond(HttpStatusCode.OK, mapOf("state" to "committed"))
+        val key = PendingUploads.Key(scope.sessionId, scope.fileId)
+        var workStarted = false
+        val start =
+            receiveConcurrencyGuard.withSessionState {
+                val attemptId = scope.attemptId ?: return@withSessionState PendingUploads.ReserveResult.Missing
+                val session = scope.session
+                val allowNewDecision =
+                    session != null &&
+                        activeSessions[scope.sessionId] === session &&
+                        session.status == TransferStatus.InProgress &&
+                        sessionTokens[scope.sessionId]?.get(scope.fileId) == scope.token &&
+                        isCurrentUploadAttempt(scope.sessionId, scope.fileId, scope.token, attemptId)
+                val result =
+                    if (commit) {
+                        pendingUploads.reserveCommit(scope.sessionId, scope.fileId, scope.token, attemptId, allowNewDecision)
+                    } else {
+                        pendingUploads.reserveReject(scope.sessionId, scope.fileId, scope.token, attemptId, allowNewDecision)
+                    }
+                if (result is PendingUploads.ReserveResult.Reserved && result.reservation.executor) {
+                    checksumDecisionReservations.add(key)
+                    workStarted = receiveConcurrencyGuard.beginWork(scope.sessionId)
                 }
-
-                CommitState.DISCARDED -> {
-                    finishChecksumFile(
-                        scope,
-                        TransferStatus.Failed,
-                        context.getString(R.string.msg_checksum_commit_failed_receiver),
-                    )
-                    call.respond(HttpStatusCode.InternalServerError, mapOf("state" to "discarded"))
-                }
-
-                CommitState.PENDING, null -> call.respond(HttpStatusCode.NotFound, "Pending upload not found")
+                result
             }
-        } else {
-            when (withContext(Dispatchers.IO) { pendingUploads.reject(scope.sessionId, scope.fileId, scope.token) }) {
-                CommitState.DISCARDED -> {
-                    // 发送方报告摘要不一致：接收端已丢弃临时文件，不留下内容错误的文件
-                    finishChecksumFile(
-                        scope,
-                        TransferStatus.Failed,
-                        context.getString(R.string.msg_checksum_discarded_mismatch),
-                    )
-                    call.respond(HttpStatusCode.OK, mapOf("state" to "discarded"))
-                }
 
-                CommitState.COMMITTED -> call.respond(HttpStatusCode.Conflict, "Already committed")
-                CommitState.PENDING, null -> call.respond(HttpStatusCode.NotFound, "Pending upload not found")
+        val reservation =
+            when (start) {
+                is PendingUploads.ReserveResult.Reserved -> start.reservation
+                is PendingUploads.ReserveResult.Resolved -> return respondChecksumDecision(call, commit, start.state)
+                PendingUploads.ReserveResult.Conflict -> return call.respond(HttpStatusCode.Conflict, "Conflicting checksum decision")
+                PendingUploads.ReserveResult.Missing -> return respondChecksumDecision(call, commit, null)
             }
+        if (!reservation.executor) {
+            respondChecksumDecision(call, commit, pendingUploads.await(reservation).state)
+            return
+        }
+
+        var state: CommitState? = null
+        var sessionUpdated = false
+        var notifyTerminalNow = false
+        try {
+            // Once accepted, the receiver's decision outlives the request that submitted it.
+            state = withContext(NonCancellable + Dispatchers.IO) { pendingUploads.execute(reservation).state }
+        } finally {
+            receiveConcurrencyGuard.withSessionState {
+                try {
+                    val resolvedState =
+                        pendingUploads.resolvedState(scope.sessionId, scope.fileId, scope.token, reservation.attemptId)
+                            ?: state
+                    state = resolvedState
+                    val session = scope.session
+                    val fileItem = scope.fileItem
+                    val isCurrentAttempt = isCurrentUploadAttempt(scope.sessionId, scope.fileId, scope.token, reservation.attemptId)
+                    if (isCurrentAttempt &&
+                        session != null &&
+                        fileItem != null &&
+                        session.files.any { it === fileItem && it.id == scope.fileId } &&
+                        resolvedState in setOf(CommitState.COMMITTED, CommitState.DISCARDED)
+                    ) {
+                        val status = if (resolvedState == CommitState.COMMITTED) TransferStatus.Completed else TransferStatus.Failed
+                        val error =
+                            if (status == TransferStatus.Completed) {
+                                null
+                            } else if (commit) {
+                                context.getString(R.string.msg_checksum_commit_failed_receiver)
+                            } else {
+                                context.getString(R.string.msg_checksum_discarded_mismatch)
+                            }
+                        if (fileItem.status != status || fileItem.error != error) {
+                            fileItem.status = status
+                            fileItem.error = error
+                            if (status == TransferStatus.Completed) {
+                                fileItem.progress = 1f
+                                fileItem.bytesTransferred = fileItem.size
+                            } else {
+                                fileItem.progress = 0f
+                            }
+                            if (activeSessions[scope.sessionId] === session) {
+                                notifyTerminalNow = checkSessionFinished(session, scope.sessionId)
+                            }
+                            sessionUpdated = true
+                        }
+                        if (activeSessions[scope.sessionId] !== session) {
+                            uploadAttemptIds.remove(key, reservation.attemptId)
+                        }
+                    }
+                } finally {
+                    checksumDecisionReservations.remove(key)
+                    if (workStarted && receiveConcurrencyGuard.finishWork(scope.sessionId)) {
+                        notifyTerminalNow = true
+                    }
+                }
+            }
+            try {
+                if (sessionUpdated) scope.session?.let(onSessionUpdated)
+            } finally {
+                notifyTerminalIfIdle(scope.sessionId, notifyTerminalNow)
+            }
+        }
+        respondChecksumDecision(call, commit, state)
+    }
+
+    private suspend fun respondChecksumDecision(
+        call: ApplicationCall,
+        commit: Boolean,
+        state: CommitState?,
+    ) {
+        when {
+            commit && state == CommitState.COMMITTED -> call.respond(HttpStatusCode.OK, mapOf("state" to "committed"))
+            commit && state == CommitState.DISCARDED -> call.respond(HttpStatusCode.InternalServerError, mapOf("state" to "discarded"))
+            !commit && state == CommitState.DISCARDED -> call.respond(HttpStatusCode.OK, mapOf("state" to "discarded"))
+            !commit && state == CommitState.COMMITTED -> call.respond(HttpStatusCode.Conflict, "Already committed")
+            else -> call.respond(HttpStatusCode.NotFound, "Pending upload not found")
         }
     }
 
@@ -1043,25 +1522,13 @@ class LocalSendServer(
         call.respond(HttpStatusCode.OK, mapOf("state" to name))
     }
 
-    /** 会话仍存在时把本次文件的确认结果落到界面状态；已终态的文件不重复结算，保证幂等重放无副作用。 */
-    private fun finishChecksumFile(
-        scope: ChecksumRequestScope,
-        status: TransferStatus,
-        error: String?,
-    ) {
-        val session = scope.session ?: return
-        val fileItem = scope.fileItem ?: return
-        if (fileItem.status == TransferStatus.Completed ||
-            fileItem.status == TransferStatus.Failed ||
-            fileItem.status == TransferStatus.Canceled
-        ) {
-            return
-        }
-        finishUploadFile(session, scope.sessionId, fileItem, status, error)
-    }
-
     companion object {
         private const val TAG = "LocalSendServer"
+        private const val WEB_SHARE_PIN_COOKIE = "localsend_web_pin"
+        private const val WEB_SHARE_PIN_TOKEN_BYTES = 32
+        private const val MAX_WEB_SHARE_PIN_SESSIONS = 256
+        private const val WEB_SHARE_PIN_SESSION_TTL_MS = 12 * 60 * 60 * 1000L
+        private const val WEB_SHARE_PIN_COOKIE_MAX_AGE_SECONDS = 12 * 60 * 60
 
         /** prepare-upload 被拒时的 403 文案：主动取消与显式拒绝必须可区分，发送方据此选择提示语义。 */
         internal fun prepareUploadRejectionMessage(canceledByReceiver: Boolean): String = if (canceledByReceiver) ProtocolMessages.CANCELED_BY_RECEIVER else ProtocolMessages.DECLINED_BY_USER

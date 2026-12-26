@@ -71,7 +71,6 @@ import org.localsend.miuix.model.Device
 import org.localsend.miuix.model.FileItem
 import org.localsend.miuix.model.TransferSession
 import org.localsend.miuix.model.countCategories
-import org.localsend.miuix.network.NetworkUtils
 import org.localsend.miuix.ui.component.AppIcons
 import org.localsend.miuix.ui.component.FileThumbnail
 import org.localsend.miuix.ui.component.InlineTransferProgress
@@ -167,7 +166,7 @@ fun CouiHomeScreen(
             }
         }
 
-    val localIps = remember { NetworkUtils.getLocalIpAddresses() }
+    val localIps by manager.localIpAddresses.collectAsStateWithLifecycle()
     val primaryIp = localIps.firstOrNull() ?: "127.0.0.1"
     val boundPort by manager.serverPort.collectAsStateWithLifecycle()
     val displayPort = if (boundPort > 0) boundPort else settings.port
@@ -945,11 +944,13 @@ private fun CouiDeviceCardContent(
         onClick = onSend,
     )
     for (session in deviceSessions) {
-        InlineTransferProgress(
-            session = session,
-            onCancel = { onCancelTransfer(session.sessionId) },
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
-        )
+        key(session.sessionId) {
+            InlineTransferProgress(
+                session = session,
+                onCancel = { onCancelTransfer(session.sessionId) },
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+            )
+        }
     }
 }
 

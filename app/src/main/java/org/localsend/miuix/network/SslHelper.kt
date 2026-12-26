@@ -198,7 +198,9 @@ object FingerprintTrust {
     fun pin(fingerprint: String) {
         val norm = normalize(fingerprint)
         if (norm.isNotEmpty()) {
-            pinCounts.computeIfAbsent(norm) { AtomicInteger(0) }.incrementAndGet()
+            pinCounts.compute(norm) { _, counter ->
+                (counter ?: AtomicInteger(0)).apply { incrementAndGet() }
+            }
         }
     }
 

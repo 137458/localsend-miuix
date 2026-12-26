@@ -66,6 +66,8 @@ class LocalSendHttpsTransferTest {
             object : ContextWrapper(null) {
                 override fun getFilesDir(): File = tempFilesDir
 
+                override fun getCacheDir(): File = tempFilesDir
+
                 override fun getApplicationContext(): android.content.Context = this
             }
         FingerprintTrust.clear()
@@ -414,6 +416,8 @@ class LocalSendHttpsTransferTest {
         val brokenContext =
             object : ContextWrapper(null) {
                 override fun getFilesDir(): File = File(tempFilesDir, "non_existent_parent\u0000invalid")
+
+                override fun getCacheDir(): File = tempFilesDir
 
                 override fun getApplicationContext(): android.content.Context = this
             }

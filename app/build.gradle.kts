@@ -5,6 +5,20 @@ plugins {
     id("org.jlleitschuh.gradle.ktlint")
 }
 
+val releaseStoreFile = providers.environmentVariable("LOCALSEND_RELEASE_STORE_FILE").orNull
+val releaseStorePassword = providers.environmentVariable("LOCALSEND_RELEASE_STORE_PASSWORD").orNull
+val releaseKeyAlias = providers.environmentVariable("LOCALSEND_RELEASE_KEY_ALIAS").orNull
+val releaseKeyPassword = providers.environmentVariable("LOCALSEND_RELEASE_KEY_PASSWORD").orNull
+val releaseSigningValues = listOf(releaseStoreFile, releaseStorePassword, releaseKeyAlias, releaseKeyPassword)
+val hasAnyReleaseSigning = releaseSigningValues.any { !it.isNullOrBlank() }
+val hasReleaseSigning = releaseSigningValues.all { !it.isNullOrBlank() }
+
+if (hasAnyReleaseSigning && !hasReleaseSigning) {
+    throw org.gradle.api.GradleException(
+        "Release signing requires all four LOCALSEND_RELEASE_* environment variables.",
+    )
+}
+
 ktlint {
     // 样式违规会导致构建失败，可执行 ./gradlew ktlintFormat 自动修复
     ignoreFailures.set(false)
@@ -30,7 +44,15 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.getByName("debug")
+            if (hasReleaseSigning) {
+                signingConfig =
+                    signingConfigs.create("release") {
+                        storeFile = file(requireNotNull(releaseStoreFile))
+                        storePassword = requireNotNull(releaseStorePassword)
+                        keyAlias = requireNotNull(releaseKeyAlias)
+                        keyPassword = requireNotNull(releaseKeyPassword)
+                    }
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",

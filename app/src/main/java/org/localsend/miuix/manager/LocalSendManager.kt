@@ -4,6 +4,9 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -23,6 +26,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -62,6 +66,9 @@ import org.localsend.miuix.network.TargetPinRequiredException
 import org.localsend.miuix.network.TlsStore
 import org.localsend.miuix.network.WebShareHtmlRenderer
 import org.localsend.miuix.notification.TransferNotifier
+import org.localsend.miuix.service.ForegroundServiceFailure
+import org.localsend.miuix.service.ForegroundServiceFailureReason
+import org.localsend.miuix.service.TransferServiceFailureBus
 import org.localsend.miuix.transfer.TransferOutcome
 import org.localsend.miuix.transfer.cumulativeAverageSpeed
 import org.localsend.miuix.transfer.pendingFilesAfterSend
@@ -71,6 +78,7 @@ import java.io.File
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 class LocalSendManager(
     private val context: Context,
@@ -90,8 +98,9 @@ class LocalSendManager(
                 filteredLocalIps().firstOrNull { it != "127.0.0.1" }
             },
         )
-    private val canceledSessionIds = ConcurrentHashMap.newKeySet<String>()
+    private val sessionLifecycle = SessionLifecycleRegistry()
     private val remoteSessionIds = ConcurrentHashMap<String, String>()
+    private val remoteSessionDevices = ConcurrentHashMap<String, Device>()
 
     // 会话快照发布节流状态：上次发布时间与当时的会话状态（状态一变立即放行，不压在节流窗口里）
     private val snapshotPublishAtMs = ConcurrentHashMap<String, Long>()
@@ -131,11 +140,15 @@ class LocalSendManager(
     val selectedFiles: StateFlow<List<FileItem>> = _selectedFiles.asStateFlow()
 
     private val historyStore = HistoryStore(File(context.filesDir, HistoryStore.FILENAME))
+    private val historyPersistenceOrder = HistoryPersistenceOrder<List<TransferHistoryItem>>()
 
     private fun persistHistory(items: List<TransferHistoryItem>) {
+        val revision = historyPersistenceOrder.request()
         scope.launch(Dispatchers.IO) {
             try {
-                historyStore.persist(items)
+                historyPersistenceOrder.writeIfLatest(revision) {
+                    historyStore.persist(items)
+                }
             } catch (_: Exception) {
             }
         }
@@ -150,6 +163,10 @@ class LocalSendManager(
     // 服务端真实监听端口（0 = 未启动）。端口被占用顺延时此处与设置项一致，界面据此生成链接而非使用请求值
     private val _serverPort = MutableStateFlow(0)
     val serverPort: StateFlow<Int> = _serverPort.asStateFlow()
+
+    private val _localIpAddresses = MutableStateFlow(NetworkUtils.getLocalIpAddresses())
+    val localIpAddresses: StateFlow<List<String>> = _localIpAddresses.asStateFlow()
+    private var defaultNetworkCallback: ConnectivityManager.NetworkCallback? = null
 
     private val _transferHistory = MutableStateFlow<List<TransferHistoryItem>>(emptyList())
     val transferHistory: StateFlow<List<TransferHistoryItem>> = _transferHistory.asStateFlow()
@@ -219,8 +236,9 @@ class LocalSendManager(
 
     private val targetDevicePins = java.util.concurrent.ConcurrentHashMap<String, String>()
 
-    private val _pendingTargetPinPrompt = MutableStateFlow<PinPromptRequest?>(null)
-    val pendingTargetPinPrompt: StateFlow<PinPromptRequest?> = _pendingTargetPinPrompt.asStateFlow()
+    private val outgoingPinPromptSlot = PinPromptSlot()
+    private val outgoingPinDeferreds = ConcurrentHashMap<String, CompletableDeferred<String?>>()
+    val pendingTargetPinPrompt: StateFlow<PinPromptRequest?> = outgoingPinPromptSlot.state
 
     private val client =
         LocalSendClient(
@@ -246,17 +264,32 @@ class LocalSendManager(
             },
             onIncomingRequest = { session ->
                 val deferred = CompletableDeferred<IncomingDecision>()
-                incomingApprovalDeferreds[session.sessionId] = deferred
-                _pendingIncomingSession.value = session
-                try {
-                    withTimeoutOrNull(60_000L) { deferred.await() } ?: IncomingDecision.Rejected
-                } finally {
-                    _pendingIncomingSession.value = null
-                    incomingApprovalDeferreds.remove(session.sessionId)
+                val canWaitForApproval =
+                    sessionLifecycle.runIfActive(session.sessionId) {
+                        incomingApprovalDeferreds[session.sessionId] = deferred
+                        _pendingIncomingSession.value = session
+                    }
+                if (!canWaitForApproval) {
+                    IncomingDecision.Rejected
+                } else {
+                    try {
+                        withTimeoutOrNull(60_000L) { deferred.await() } ?: IncomingDecision.Rejected
+                    } finally {
+                        _pendingIncomingSession.update { current ->
+                            clearPendingSessionIfMatches(current, session.sessionId) { it.sessionId }
+                        }
+                        incomingApprovalDeferreds.remove(session.sessionId, deferred)
+                    }
                 }
             },
             onSessionUpdated = { session ->
+                if (session.isIncoming && !isTerminal(session.status)) {
+                    sessionLifecycle.register(session.sessionId, workerActive = true)
+                }
                 handleSessionUpdate(session)
+            },
+            onSessionWorkFinished = { sessionId ->
+                if (sessionLifecycle.finishWorker(sessionId)) cleanupSessionTracking(sessionId)
             },
             onCancelReceived = { sessionId, remoteIp ->
                 handleCancelReceived(sessionId, remoteIp)
@@ -270,9 +303,19 @@ class LocalSendManager(
             onResume()
             return
         }
+        startLocalIpAddressMonitoring()
+        historyPersistenceOrder.beginLoad()
+        foregroundServiceFailureJob =
+            scope.launch {
+                TransferServiceFailureBus.shared.events.collect(::handleForegroundServiceFailure)
+            }
         scope.launch(Dispatchers.IO) {
             val history = historyStore.load()
-            _transferHistory.value = history
+            historyPersistenceOrder.completeLoad(
+                loaded = history,
+                apply = { _transferHistory.value = it },
+                persist = ::persistHistory,
+            )
             server.start()
             syncBoundPortFromServer()
             discoveryService.start()
@@ -297,6 +340,7 @@ class LocalSendManager(
     }
 
     fun onResume() {
+        refreshLocalIpAddresses()
         scope.launch(Dispatchers.IO) {
             server.ensureStarted()
             discoveryService.ensureStarted()
@@ -304,31 +348,118 @@ class LocalSendManager(
         }
     }
 
-    private var lastForegroundActiveCount = 0
+    private val foregroundServiceSessionTracker = ForegroundServiceSessionTracker()
+    private var foregroundServiceRetryJob: Job? = null
+    private var foregroundServiceRetryCount = 0
+    private var foregroundServiceFailureJob: Job? = null
 
     private var devicePruneJob: Job? = null
 
     fun stop() {
         if (!started.compareAndSet(true, false)) return
+        stopLocalIpAddressMonitoring()
         discoveryService.stop()
         server.stop()
         devicePruneJob?.cancel()
         devicePruneJob = null
-        lastForegroundActiveCount = 0
+        foregroundServiceRetryJob?.cancel()
+        foregroundServiceRetryJob = null
+        foregroundServiceRetryCount = 0
+        foregroundServiceFailureJob?.cancel()
+        foregroundServiceFailureJob = null
+        foregroundServiceSessionTracker.reset()
         org.localsend.miuix.service.TransferService
             .stop(context)
     }
 
+    private fun handleForegroundServiceFailure(failure: ForegroundServiceFailure) {
+        if (failure.reason == ForegroundServiceFailureReason.StartRequestRejected &&
+            !foregroundServiceSessionTracker.shouldCancelOnStartRejection()
+        ) {
+            return
+        }
+        val sessionIds =
+            ForegroundServiceFailurePolicy.sessionIdsToCancel(
+                _activeSessions.value.associate { session -> session.sessionId to session.status },
+            )
+        Log.w(TAG, "Foreground service failed (${failure.reason}); canceling ${sessionIds.size} active sessions")
+        foregroundServiceRetryJob?.cancel()
+        foregroundServiceRetryJob = null
+        sessionIds.forEach(::cancelTransfer)
+    }
+
     private fun syncForegroundServiceState(activeCount: Int) {
-        if (activeCount == lastForegroundActiveCount) return
-        lastForegroundActiveCount = activeCount
-        if (activeCount > 0) {
-            org.localsend.miuix.service.TransferService
-                .start(context, activeCount)
-        } else {
+        if (activeCount != foregroundServiceRetryCount) {
+            foregroundServiceRetryJob?.cancel()
+            foregroundServiceRetryJob = null
+            foregroundServiceRetryCount = activeCount
+        }
+        val action = foregroundServiceSessionTracker.nextAction(activeCount, SystemClock.elapsedRealtime())
+        if (action == null) {
+            scheduleForegroundServiceRetry(activeCount)
+            return
+        }
+        if (action == 0) {
+            foregroundServiceRetryJob?.cancel()
+            foregroundServiceRetryJob = null
             org.localsend.miuix.service.TransferService
                 .stop(context)
+            return
         }
+        if (org.localsend.miuix.service.TransferService
+                .start(context, action)
+        ) {
+            foregroundServiceSessionTracker.markStartAccepted(action)
+            foregroundServiceRetryJob?.cancel()
+            foregroundServiceRetryJob = null
+        } else {
+            scheduleForegroundServiceRetry(activeCount)
+        }
+    }
+
+    private fun scheduleForegroundServiceRetry(activeCount: Int) {
+        if (foregroundServiceRetryJob?.isActive == true) return
+        val retryDelay = foregroundServiceSessionTracker.retryDelayUntilNextAttempt(SystemClock.elapsedRealtime()) ?: return
+        foregroundServiceRetryJob =
+            scope.launch {
+                delay(retryDelay)
+                foregroundServiceRetryJob = null
+                if (activeTransferCount() == activeCount) syncForegroundServiceState(activeCount)
+            }
+    }
+
+    private fun activeTransferCount(): Int =
+        ForegroundServiceFailurePolicy.activeSessionCount(
+            _activeSessions.value.associate { session -> session.sessionId to session.status },
+        )
+
+    private fun startLocalIpAddressMonitoring() {
+        if (defaultNetworkCallback != null) return
+        refreshLocalIpAddresses()
+        val connectivityManager = context.getSystemService(ConnectivityManager::class.java) ?: return
+        val callback =
+            object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) = refreshLocalIpAddresses()
+
+                override fun onLost(network: Network) = refreshLocalIpAddresses()
+
+                override fun onLinkPropertiesChanged(
+                    network: Network,
+                    linkProperties: LinkProperties,
+                ) = refreshLocalIpAddresses()
+            }
+        connectivityManager.registerDefaultNetworkCallback(callback)
+        defaultNetworkCallback = callback
+    }
+
+    private fun stopLocalIpAddressMonitoring() {
+        val callback = defaultNetworkCallback ?: return
+        defaultNetworkCallback = null
+        context.getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(callback)
+    }
+
+    private fun refreshLocalIpAddresses() {
+        _localIpAddresses.value = NetworkUtils.getLocalIpAddresses()
     }
 
     /** 本机参与发现与被发现所用的 IP 列表，已按高级网络选项白/黑名单过滤。 */
@@ -567,226 +698,269 @@ class LocalSendManager(
                 status = TransferStatus.InProgress,
             )
 
+        sessionLifecycle.register(sessionId, workerActive = true)
         _activeSessions.update { it + session.createSnapshot() }
-        syncForegroundServiceState(_activeSessions.value.size)
+        syncForegroundServiceState(activeTransferCount())
 
-        scope.launch(Dispatchers.IO) {
-            val effectiveTarget =
-                resolveFavoriteSendTarget(
-                    targetDevice = targetDevice,
-                    isOnline = _nearbyDevices.value.any { it.matches(targetDevice) },
-                    isFavorite = isFavorite(targetDevice),
-                    probeDevice = { ip, port -> probeAndTrustDevice(ip = ip, port = port, timeoutMs = 2_000) },
-                )
-            if (effectiveTarget != targetDevice) {
-                upsertDevice(effectiveTarget)
-            }
-            FingerprintTrust.pin(effectiveTarget.fingerprint)
-            try {
-                if (canceledSessionIds.contains(sessionId)) {
-                    session.status = TransferStatus.Canceled
-                    session.endTime = System.currentTimeMillis()
-                    updateSessionState(session)
-                    return@launch
-                }
-                val deviceKey = effectiveTarget.fingerprint.ifEmpty { effectiveTarget.ip }
-                var currentPin = targetDevicePins[deviceKey]
-                // 握手不再等待预热：只有门槛内（≤3 份、单份 ≤2 MB）的条目会声明 sha256，
-                // prepareUpload 内即时补算，大文件不会被整文件预读
-                var prepResult =
-                    client.prepareUpload(
-                        effectiveTarget,
-                        filesToSend,
-                        targetPin = currentPin,
-                        shouldCancel = { canceledSessionIds.contains(sessionId) },
+        val sendJob =
+            scope.launch(Dispatchers.IO) {
+                val effectiveTarget =
+                    resolveFavoriteSendTarget(
+                        targetDevice = targetDevice,
+                        isOnline = _nearbyDevices.value.any { it.matches(targetDevice) },
+                        isFavorite = isFavorite(targetDevice),
+                        probeDevice = { ip, port -> probeAndTrustDevice(ip = ip, port = port, timeoutMs = 2_000) },
                     )
-                if (prepResult.isFailure && prepResult.exceptionOrNull() is TargetPinRequiredException) {
-                    val deferred = CompletableDeferred<String?>()
-                    _pendingTargetPinPrompt.value =
-                        PinPromptRequest(
-                            sessionId = sessionId,
-                            device = effectiveTarget,
-                            onPinEntered = { pin ->
-                                deferred.complete(pin)
-                                _pendingTargetPinPrompt.value = null
-                            },
-                            onDismiss = {
-                                deferred.complete(null)
-                                _pendingTargetPinPrompt.value = null
-                            },
-                        )
-                    val enteredPin = deferred.await()
-                    if (!enteredPin.isNullOrBlank()) {
-                        targetDevicePins[deviceKey] = enteredPin
-                        prepResult =
-                            client.prepareUpload(
-                                effectiveTarget,
-                                filesToSend,
-                                targetPin = enteredPin,
-                                shouldCancel = { canceledSessionIds.contains(sessionId) },
-                            )
-                    }
+                if (effectiveTarget != targetDevice) {
+                    upsertDevice(effectiveTarget)
                 }
-                if (prepResult.isFailure) {
-                    session.status = TransferStatus.Failed
-                    session.errorMessage = prepResult.exceptionOrNull()?.message
-                        ?: context.getString(R.string.msg_handshake_failed)
-                    _sessionMessage.value = context.getString(R.string.msg_peer_declined_detail, session.errorMessage)
-                    updateSessionState(session)
-                    return@launch
-                }
-
-                val handshake = prepResult.getOrNull()!!
-                val responseDto = handshake.response
-                val activeDevice = handshake.activeDevice
-                val remoteSessionId = responseDto.sessionId
-                val fileTokens = responseDto.files
-                if (remoteSessionId.isNotBlank()) {
-                    remoteSessionIds[sessionId] = remoteSessionId
-                }
-
-                if (activeDevice.ip != effectiveTarget.ip) {
-                    upsertDevice(activeDevice)
-                }
-
-                val isAllTextMessage = filesToSend.all { it.isTextMessage }
-                // 1. 协议 §4.1 / 原版应用纯文本传输特性：
-                // 当对端响应 HTTP 204 No Content（完成，无需传输文件），说明接收方已在握手弹窗中直接复制/消费纯文本，无需上传二进制实体；
-                // 或当发送纯文本消息时，对端返回 HTTP 200 但未分配任何上传令牌（fileTokens 为空），同样表示纯文本已被接收方消费且免后续上传
-                if (handshake.completedImmediately || (isAllTextMessage && fileTokens.isEmpty())) {
-                    Log.i(TAG, "Transfer completed immediately without upload (completedImmediately=${handshake.completedImmediately}, isAllTextMessage=$isAllTextMessage)")
-                    filesToSend.forEach { fileItem ->
-                        fileItem.status = TransferStatus.Completed
-                        fileItem.progress = 1f
-                        fileItem.bytesTransferred = fileItem.size
-                    }
-                    session.transferredBytes = session.totalBytes
-                    session.speed = 0L
-                    session.status = TransferStatus.Completed
-                    session.errorMessage = null
-                    session.endTime = System.currentTimeMillis()
-                    updateSessionState(session)
-                    return@launch
-                }
-
-                Log.i(TAG, "Starting transfer session $remoteSessionId to '${activeDevice.alias}' (${activeDevice.url}), ${filesToSend.size} files, ${fileTokens.size} tokens granted")
-
-                // 先在原顺序上解析可上传项：纯文本直通、未授权等分支不涉及 I/O，保持串行即可；
-                // 真正的上传按官方 upload_isolate.dart 的 _concurrency = 2 并发执行——单条 TCP 流吃不满
-                // 千兆局域网，两个文件同时在飞才能压满带宽，小文件也能把每份文件各自的建连往返叠起来。
-                val uploadTargets = ArrayList<Pair<FileItem, String>>(filesToSend.size)
-                for ((index, fileItem) in filesToSend.withIndex()) {
-                    if (canceledSessionIds.contains(sessionId)) {
+                FingerprintTrust.pin(effectiveTarget.fingerprint)
+                try {
+                    if (sessionLifecycle.isCancellationRequested(sessionId)) {
                         session.status = TransferStatus.Canceled
                         session.endTime = System.currentTimeMillis()
                         updateSessionState(session)
                         return@launch
                     }
-                    val token = fileTokens[fileItem.id]
-                    if (token == null) {
-                        // 若该项为纯文本消息且其内容已在 prepare-upload 握手阶段通过 preview 完整提供，
-                        // 且对端未授予 upload token，表明接收方已在对话框中复制/消费该文本且无需上传二进制流
-                        if (fileItem.inlineTextContent != null) {
-                            Log.i(TAG, "Text message '${fileItem.name}' (id=${fileItem.id}) accepted via preview without upload token.")
+                    val deviceKey = effectiveTarget.fingerprint.ifEmpty { effectiveTarget.ip }
+                    var currentPin = targetDevicePins[deviceKey]
+                    // 握手不再等待预热：只有门槛内（≤3 份、单份 ≤2 MB）的条目会声明 sha256，
+                    // prepareUpload 内即时补算，大文件不会被整文件预读
+                    var prepResult =
+                        client.prepareUpload(
+                            effectiveTarget,
+                            filesToSend,
+                            targetPin = currentPin,
+                            shouldCancel = { sessionLifecycle.isCancellationRequested(sessionId) },
+                        )
+                    if (prepResult.isFailure && prepResult.exceptionOrNull() is TargetPinRequiredException) {
+                        val deferred = CompletableDeferred<String?>()
+                        val prompt =
+                            PinPromptRequest(
+                                sessionId = sessionId,
+                                device = effectiveTarget,
+                                onPinEntered = { pin ->
+                                    deferred.complete(pin)
+                                    outgoingPinPromptSlot.clear(sessionId)
+                                },
+                                onDismiss = {
+                                    deferred.complete(null)
+                                    outgoingPinPromptSlot.clear(sessionId)
+                                },
+                            )
+                        val sessionCanWaitForPin =
+                            sessionLifecycle.runIfActive(sessionId) {
+                                outgoingPinDeferreds[sessionId] = deferred
+                                outgoingPinPromptSlot.tryPublish(prompt) {
+                                    deferred.complete(null)
+                                    outgoingPinDeferreds.remove(sessionId, deferred)
+                                }
+                            }
+                        if (!sessionCanWaitForPin) deferred.complete(null)
+                        val enteredPin =
+                            try {
+                                deferred.await()
+                            } finally {
+                                outgoingPinDeferreds.remove(sessionId, deferred)
+                                outgoingPinPromptSlot.clear(sessionId)
+                            }
+                        if (sessionLifecycle.isCancellationRequested(sessionId)) {
+                            session.status = TransferStatus.Canceled
+                            session.endTime = System.currentTimeMillis()
+                            updateSessionState(session)
+                            return@launch
+                        }
+                        if (!enteredPin.isNullOrBlank()) {
+                            targetDevicePins[deviceKey] = enteredPin
+                            prepResult =
+                                client.prepareUpload(
+                                    effectiveTarget,
+                                    filesToSend,
+                                    targetPin = enteredPin,
+                                    shouldCancel = { sessionLifecycle.isCancellationRequested(sessionId) },
+                                )
+                        }
+                    }
+                    if (prepResult.isFailure) {
+                        if (sessionLifecycle.isCancellationRequested(sessionId)) {
+                            session.status = TransferStatus.Canceled
+                            session.endTime = System.currentTimeMillis()
+                            updateSessionState(session)
+                            return@launch
+                        }
+                        session.status = TransferStatus.Failed
+                        session.errorMessage = prepResult.exceptionOrNull()?.message
+                            ?: context.getString(R.string.msg_handshake_failed)
+                        if (updateSessionState(session) == TransferStatus.Failed) {
+                            _sessionMessage.value = context.getString(R.string.msg_peer_declined_detail, session.errorMessage)
+                        }
+                        return@launch
+                    }
+
+                    val handshake = prepResult.getOrNull()!!
+                    val responseDto = handshake.response
+                    val activeDevice = handshake.activeDevice
+                    val remoteSessionId = responseDto.sessionId
+                    val fileTokens = responseDto.files
+                    if (remoteSessionId.isNotBlank()) {
+                        remoteSessionDevices[sessionId] = activeDevice
+                        remoteSessionIds[sessionId] = remoteSessionId
+                        if (sessionLifecycle.bindRemoteSession(sessionId, remoteSessionId)) {
+                            client.cancelUpload(activeDevice, remoteSessionId)
+                        }
+                    }
+                    if (sessionLifecycle.isCancellationRequested(sessionId)) {
+                        session.status = TransferStatus.Canceled
+                        session.endTime = System.currentTimeMillis()
+                        updateSessionState(session)
+                        return@launch
+                    }
+
+                    if (activeDevice.ip != effectiveTarget.ip) {
+                        upsertDevice(activeDevice)
+                    }
+
+                    val isAllTextMessage = filesToSend.all { it.isTextMessage }
+                    // 1. 协议 §4.1 / 原版应用纯文本传输特性：
+                    // 当对端响应 HTTP 204 No Content（完成，无需传输文件），说明接收方已在握手弹窗中直接复制/消费纯文本，无需上传二进制实体；
+                    // 或当发送纯文本消息时，对端返回 HTTP 200 但未分配任何上传令牌（fileTokens 为空），同样表示纯文本已被接收方消费且免后续上传
+                    if (handshake.completedImmediately || (isAllTextMessage && fileTokens.isEmpty())) {
+                        Log.i(TAG, "Transfer completed immediately without upload (completedImmediately=${handshake.completedImmediately}, isAllTextMessage=$isAllTextMessage)")
+                        filesToSend.forEach { fileItem ->
                             fileItem.status = TransferStatus.Completed
                             fileItem.progress = 1f
                             fileItem.bytesTransferred = fileItem.size
-                            session.transferredBytes = filesToSend.sumOf { it.bytesTransferred }
+                        }
+                        session.transferredBytes = session.totalBytes
+                        session.speed = 0L
+                        session.status = TransferStatus.Completed
+                        session.errorMessage = null
+                        session.endTime = System.currentTimeMillis()
+                        updateSessionState(session)
+                        return@launch
+                    }
+
+                    Log.i(TAG, "Starting transfer session $remoteSessionId to '${activeDevice.alias}' (${activeDevice.url}), ${filesToSend.size} files, ${fileTokens.size} tokens granted")
+
+                    // 先在原顺序上解析可上传项：纯文本直通、未授权等分支不涉及 I/O，保持串行即可；
+                    // 真正的上传按官方 upload_isolate.dart 的 _concurrency = 2 并发执行——单条 TCP 流吃不满
+                    // 千兆局域网，两个文件同时在飞才能压满带宽，小文件也能把每份文件各自的建连往返叠起来。
+                    val uploadTargets = ArrayList<Pair<FileItem, String>>(filesToSend.size)
+                    for ((index, fileItem) in filesToSend.withIndex()) {
+                        if (sessionLifecycle.isCancellationRequested(sessionId)) {
+                            session.status = TransferStatus.Canceled
+                            session.endTime = System.currentTimeMillis()
+                            updateSessionState(session)
+                            return@launch
+                        }
+                        val token = fileTokens[fileItem.id]
+                        if (token == null) {
+                            // 若该项为纯文本消息且其内容已在 prepare-upload 握手阶段通过 preview 完整提供，
+                            // 且对端未授予 upload token，表明接收方已在对话框中复制/消费该文本且无需上传二进制流
+                            if (fileItem.inlineTextContent != null) {
+                                Log.i(TAG, "Text message '${fileItem.name}' (id=${fileItem.id}) accepted via preview without upload token.")
+                                fileItem.status = TransferStatus.Completed
+                                fileItem.progress = 1f
+                                fileItem.bytesTransferred = fileItem.size
+                                session.transferredBytes = filesToSend.sumOf { it.bytesTransferred }
+                                updateSessionState(session)
+                                continue
+                            }
+
+                            Log.w(TAG, "File '${fileItem.name}' (id=${fileItem.id}) has no token from peer! Skipping upload.")
+                            fileItem.status = TransferStatus.Failed
+                            fileItem.error = context.getString(R.string.msg_file_not_accepted)
                             updateSessionState(session)
                             continue
                         }
-
-                        Log.w(TAG, "File '${fileItem.name}' (id=${fileItem.id}) has no token from peer! Skipping upload.")
-                        fileItem.status = TransferStatus.Failed
-                        fileItem.error = context.getString(R.string.msg_file_not_accepted)
-                        updateSessionState(session)
-                        continue
+                        uploadTargets += fileItem to token
                     }
-                    uploadTargets += fileItem to token
-                }
 
-                val uploadSlots = Semaphore(SEND_CONCURRENCY)
-                coroutineScope {
-                    uploadTargets.forEachIndexed { index, target ->
-                        val (fileItem, token) = target
-                        launch {
-                            uploadSlots.withPermit {
-                                if (canceledSessionIds.contains(sessionId)) return@withPermit
-                                fileItem.status = TransferStatus.InProgress
-                                Log.i(TAG, "Uploading [${index + 1}/${filesToSend.size}]: '${fileItem.name}' (${fileItem.size} bytes, id=${fileItem.id})")
+                    val uploadSlots = Semaphore(SEND_CONCURRENCY)
+                    coroutineScope {
+                        uploadTargets.forEachIndexed { index, target ->
+                            val (fileItem, token) = target
+                            launch {
+                                uploadSlots.withPermit {
+                                    if (sessionLifecycle.isCancellationRequested(sessionId)) return@withPermit
+                                    fileItem.status = TransferStatus.InProgress
+                                    Log.i(TAG, "Uploading [${index + 1}/${filesToSend.size}]: '${fileItem.name}' (${fileItem.size} bytes, id=${fileItem.id})")
 
-                                // 完整性校验路径与握手前预置共用同一次判定：超出门槛的条目在上传中流式计算摘要并要求接收端回报
-                                val requestChecksum = LocalSendClient.checksumPlan(filesToSend, fileItem) == ChecksumPlan.Streamed
-                                val uploadResult =
-                                    client.uploadFile(
-                                        targetDevice = activeDevice,
-                                        sessionId = remoteSessionId,
-                                        fileItem = fileItem,
-                                        token = token,
-                                        requestChecksum = requestChecksum,
-                                        isCanceled = { canceledSessionIds.contains(sessionId) },
-                                    ) { bytesWritten, speed ->
-                                        fileItem.bytesTransferred = bytesWritten
-                                        fileItem.speed = speed
-                                        if (fileItem.size > 0) {
-                                            fileItem.progress = (bytesWritten.toFloat() / fileItem.size).coerceIn(0f, 1f)
+                                    // 完整性校验路径与握手前预置共用同一次判定：超出门槛的条目在上传中流式计算摘要并要求接收端回报
+                                    val requestChecksum = LocalSendClient.checksumPlan(filesToSend, fileItem) == ChecksumPlan.Streamed
+                                    val uploadResult =
+                                        client.uploadFile(
+                                            targetDevice = activeDevice,
+                                            sessionId = remoteSessionId,
+                                            fileItem = fileItem,
+                                            token = token,
+                                            requestChecksum = requestChecksum,
+                                            isCanceled = { sessionLifecycle.isCancellationRequested(sessionId) },
+                                        ) { bytesWritten, speed ->
+                                            fileItem.bytesTransferred = bytesWritten
+                                            fileItem.speed = speed
+                                            if (fileItem.size > 0) {
+                                                fileItem.progress = (bytesWritten.toFloat() / fileItem.size).coerceIn(0f, 1f)
+                                            }
+                                            session.transferredBytes = filesToSend.sumOf { it.bytesTransferred }
+                                            // 会话级读数用"已传字节 ÷ 已用时间"的累计平均，与接收方向及官方客户端同口径：
+                                            // 两条并发流的瞬时速率相加会随任一流的抖动整体跳动，累计平均只随总进度单调变化
+                                            val now = SystemClock.elapsedRealtime()
+                                            val anchor = sendRateAnchors.getOrPut(session.sessionId) { now }
+                                            session.speed = cumulativeAverageSpeed(session.transferredBytes, now - anchor)
+                                            updateSessionState(session)
                                         }
-                                        session.transferredBytes = filesToSend.sumOf { it.bytesTransferred }
-                                        // 会话级读数用"已传字节 ÷ 已用时间"的累计平均，与接收方向及官方客户端同口径：
-                                        // 两条并发流的瞬时速率相加会随任一流的抖动整体跳动，累计平均只随总进度单调变化
-                                        val now = SystemClock.elapsedRealtime()
-                                        val anchor = sendRateAnchors.getOrPut(session.sessionId) { now }
-                                        session.speed = cumulativeAverageSpeed(session.transferredBytes, now - anchor)
-                                        updateSessionState(session)
-                                    }
 
-                                if (uploadResult.isSuccess) {
-                                    Log.i(TAG, "File [${index + 1}/${filesToSend.size}] completed: '${fileItem.name}'")
-                                    fileItem.status = TransferStatus.Completed
-                                    fileItem.progress = 1f
-                                    fileItem.bytesTransferred = fileItem.size
-                                } else {
-                                    val errMsg =
-                                        uploadResult.exceptionOrNull()?.message
-                                            ?: context.getString(R.string.msg_upload_failed)
-                                    Log.e(TAG, "File [${index + 1}/${filesToSend.size}] failed: '${fileItem.name}', error: $errMsg")
-                                    fileItem.status = TransferStatus.Failed
-                                    fileItem.error = errMsg
+                                    if (uploadResult.isSuccess) {
+                                        Log.i(TAG, "File [${index + 1}/${filesToSend.size}] completed: '${fileItem.name}'")
+                                        fileItem.status = TransferStatus.Completed
+                                        fileItem.progress = 1f
+                                        fileItem.bytesTransferred = fileItem.size
+                                    } else {
+                                        val errMsg =
+                                            uploadResult.exceptionOrNull()?.message
+                                                ?: context.getString(R.string.msg_upload_failed)
+                                        Log.e(TAG, "File [${index + 1}/${filesToSend.size}] failed: '${fileItem.name}', error: $errMsg")
+                                        fileItem.status = TransferStatus.Failed
+                                        fileItem.error = errMsg
+                                    }
+                                    updateSessionState(session)
                                 }
-                                updateSessionState(session)
                             }
                         }
                     }
-                }
 
-                if (canceledSessionIds.contains(sessionId)) {
-                    session.status = TransferStatus.Canceled
+                    if (sessionLifecycle.isCancellationRequested(sessionId)) {
+                        session.status = TransferStatus.Canceled
+                        session.endTime = System.currentTimeMillis()
+                        updateSessionState(session)
+                        return@launch
+                    }
+
+                    val outcome =
+                        TransferOutcome.aggregate(
+                            files = filesToSend,
+                            currentStatus = if (sessionLifecycle.isCancellationRequested(sessionId)) TransferStatus.Canceled else session.status,
+                            allFailedMessage = { context.getString(R.string.msg_all_files_failed) },
+                            partialFailedMessage = { failed, total ->
+                                context.getString(R.string.msg_partial_files_failed, failed, total)
+                            },
+                        )
+                    session.status = outcome.status
+                    session.errorMessage = outcome.errorMessage
                     session.endTime = System.currentTimeMillis()
+                    // 收尾读数同样是全程平均：最后一次进度回调之后可能还有校验往返与落盘收尾，
+                    // 若沿用上一次瞬时值，卡片会停在传输中途的读数上
+                    sendRateAnchors[session.sessionId]?.let { anchor ->
+                        session.speed = cumulativeAverageSpeed(session.transferredBytes, SystemClock.elapsedRealtime() - anchor)
+                    }
                     updateSessionState(session)
-                    return@launch
+                } finally {
+                    FingerprintTrust.unpin(effectiveTarget.fingerprint)
                 }
-
-                val outcome =
-                    TransferOutcome.aggregate(
-                        files = filesToSend,
-                        currentStatus = if (canceledSessionIds.contains(sessionId)) TransferStatus.Canceled else session.status,
-                        allFailedMessage = context.getString(R.string.msg_all_files_failed),
-                        partialFailedMessage = { failed, total ->
-                            context.getString(R.string.msg_partial_files_failed, failed, total)
-                        },
-                    )
-                session.status = outcome.status
-                session.errorMessage = outcome.errorMessage
-                session.endTime = System.currentTimeMillis()
-                // 收尾读数同样是全程平均：最后一次进度回调之后可能还有校验往返与落盘收尾，
-                // 若沿用上一次瞬时值，卡片会停在传输中途的读数上
-                sendRateAnchors[session.sessionId]?.let { anchor ->
-                    session.speed = cumulativeAverageSpeed(session.transferredBytes, SystemClock.elapsedRealtime() - anchor)
-                }
-                updateSessionState(session)
-            } finally {
-                FingerprintTrust.unpin(effectiveTarget.fingerprint)
             }
+        sendJob.invokeOnCompletion {
+            if (sessionLifecycle.finishWorker(sessionId)) cleanupSessionTracking(sessionId)
         }
     }
 
@@ -863,70 +1037,85 @@ class LocalSendManager(
         return true
     }
 
-    private fun handleSessionUpdate(session: TransferSession) {
-        if (!shouldPublishSession(session)) return
+    private fun handleSessionUpdate(session: TransferSession): TransferStatus? {
+        synchronized(sessionLifecycle) {
+            return publishSessionUpdate(session)
+        }
+    }
+
+    private fun publishSessionUpdate(session: TransferSession): TransferStatus? {
+        val acceptedStatus = sessionLifecycle.acceptStatus(session.sessionId, session.status) ?: return null
+        if (acceptedStatus != session.status) {
+            session.status = acceptedStatus
+            if (acceptedStatus == TransferStatus.Canceled) {
+                session.endTime = System.currentTimeMillis()
+                session.errorMessage = null
+            }
+        }
+        if (!shouldPublishSession(session)) return acceptedStatus
         // 快照连文件表一起复制：调用方多在网络协程（IO 线程）上，就地算完再切主线程，
         // 避免把这笔每秒数次的整表复制压到主线程
-        val snapshot = session.createSnapshot()
-        val terminal = isTerminal(session.status)
+        val snapshot = session.createSnapshot().also { it.status = acceptedStatus }
+        val terminal = isTerminal(snapshot.status)
         scope.launch {
-            updateTransferNotification(session)
+            updateTransferNotification(snapshot)
 
             if (terminal) {
                 // 先更新快照，让界面展示最终完成/失败/取消状态
                 _activeSessions.update { list ->
-                    val index = list.indexOfFirst { it.sessionId == session.sessionId }
+                    val index = list.indexOfFirst { it.sessionId == snapshot.sessionId }
                     if (index >= 0) {
                         list.toMutableList().apply { set(index, snapshot) }
                     } else {
                         list + snapshot
                     }
                 }
-                if (!session.isIncoming) {
+                syncForegroundServiceState(activeTransferCount())
+                if (!snapshot.isIncoming) {
                     _selectedFiles.update { pendingFilesAfterSend(it, snapshot.files) }
                 }
 
                 // 处理文本接收与反馈
-                if (session.isIncoming && session.status == TransferStatus.Completed) {
-                    if (session.isTextMessage && !session.singleTextMessageContent.isNullOrEmpty()) {
-                        val text = session.singleTextMessageContent!!
+                if (snapshot.isIncoming && snapshot.status == TransferStatus.Completed) {
+                    if (snapshot.isTextMessage && !snapshot.singleTextMessageContent.isNullOrEmpty()) {
+                        val text = snapshot.singleTextMessageContent!!
                         if (_settings.value.autoCopyText) {
                             if (text.length <= 65536) {
                                 copyTextToClipboard(text)
                                 _sessionMessage.value = context.getString(R.string.msg_text_auto_copied, text.take(20))
                             } else {
-                                _sessionMessage.value = context.getString(R.string.msg_text_received_from, session.device.alias)
+                                _sessionMessage.value = context.getString(R.string.msg_text_received_from, snapshot.device.alias)
                             }
                         } else {
-                            _sessionMessage.value = context.getString(R.string.msg_text_received_from, session.device.alias)
+                            _sessionMessage.value = context.getString(R.string.msg_text_received_from, snapshot.device.alias)
                         }
                     }
                     vibrateIfEnabled()
-                } else if (!session.isIncoming && session.status == TransferStatus.Completed) {
-                    _sessionMessage.value = context.getString(R.string.msg_sent_to, session.device.alias)
+                } else if (!snapshot.isIncoming && snapshot.status == TransferStatus.Completed) {
+                    _sessionMessage.value = context.getString(R.string.msg_sent_to, snapshot.device.alias)
                     vibrateIfEnabled()
                 }
 
                 if (_settings.value.saveToHistory) {
                     val recordedFiles =
-                        if (session.isIncoming) {
-                            val completedFiles = session.files.filter { it.status == TransferStatus.Completed }
-                            if (completedFiles.isNotEmpty()) completedFiles else session.files.filter { it.status != TransferStatus.Canceled }
+                        if (snapshot.isIncoming) {
+                            val completedFiles = snapshot.files.filter { it.status == TransferStatus.Completed }
+                            if (completedFiles.isNotEmpty()) completedFiles else snapshot.files.filter { it.status != TransferStatus.Canceled }
                         } else {
-                            session.files
+                            snapshot.files
                         }
-                    val effectiveFiles = if (recordedFiles.isNotEmpty()) recordedFiles else session.files
+                    val effectiveFiles = if (recordedFiles.isNotEmpty()) recordedFiles else snapshot.files
                     val historyItem =
                         TransferHistoryItem(
-                            deviceAlias = session.device.alias,
-                            deviceIp = session.device.ip,
-                            isIncoming = session.isIncoming,
+                            deviceAlias = snapshot.device.alias,
+                            deviceIp = snapshot.device.ip,
+                            isIncoming = snapshot.isIncoming,
                             fileCount = effectiveFiles.size,
                             totalSize = effectiveFiles.sumOf { it.size },
-                            status = session.status,
+                            status = snapshot.status,
                             fileNames = effectiveFiles.map { it.name },
-                            textContent = if (session.isTextMessage) session.singleTextMessageContent else null,
-                            isTextMessage = session.isTextMessage,
+                            textContent = if (snapshot.isTextMessage) snapshot.singleTextMessageContent else null,
+                            isTextMessage = snapshot.isTextMessage,
                             fileEntries =
                                 effectiveFiles.map {
                                     HistoryFileEntry(
@@ -944,30 +1133,39 @@ class LocalSendManager(
                 // 终结状态保留片刻，以便用户在设备 Card 内看清结果；失败与取消保留更久，便于读完错误原因。
                 // 开启 autoFinish 时完成的会话跳过展示期直接收起
                 if (!AutoFinishPolicy.shouldAutoDismiss(
-                        finished = session.status == TransferStatus.Completed,
+                        finished = snapshot.status == TransferStatus.Completed,
                         autoFinish = _settings.value.autoFinish,
                     )
                 ) {
-                    delay(if (session.status == TransferStatus.Completed) 2000L else 4000L)
+                    delay(if (snapshot.status == TransferStatus.Completed) 2000L else 4000L)
                 }
-                _activeSessions.update { list -> list.filterNot { it.sessionId == session.sessionId } }
-                syncForegroundServiceState(_activeSessions.value.size)
+                _activeSessions.update { list -> list.filterNot { it.sessionId == snapshot.sessionId } }
+                syncForegroundServiceState(activeTransferCount())
+                if (sessionLifecycle.finishTerminalDisplay(snapshot.sessionId)) cleanupSessionTracking(snapshot.sessionId)
             } else {
                 _activeSessions.update { list ->
-                    val index = list.indexOfFirst { it.sessionId == session.sessionId }
+                    val index = list.indexOfFirst { it.sessionId == snapshot.sessionId }
                     if (index >= 0) {
                         list.toMutableList().apply { set(index, snapshot) }
                     } else {
                         list + snapshot
                     }
                 }
-                syncForegroundServiceState(_activeSessions.value.size)
+                syncForegroundServiceState(activeTransferCount())
             }
         }
+        return acceptedStatus
     }
 
-    private fun updateSessionState(session: TransferSession) {
-        handleSessionUpdate(session)
+    private fun updateSessionState(session: TransferSession): TransferStatus? = handleSessionUpdate(session)
+
+    private fun cleanupSessionTracking(sessionId: String) {
+        remoteSessionIds.remove(sessionId)
+        remoteSessionDevices.remove(sessionId)
+        notifiedIncoming.remove(sessionId)
+        snapshotPublishAtMs.remove(sessionId)
+        snapshotPublishStatus.remove(sessionId)
+        sendRateAnchors.remove(sessionId)
     }
 
     private fun isTerminal(status: TransferStatus): Boolean =
@@ -1033,17 +1231,20 @@ class LocalSendManager(
         incomingApprovalDeferreds[sessionId]?.complete(IncomingDecision.Rejected)
         val localSessionId = remoteSessionIds.entries.firstOrNull { it.value == sessionId }?.key ?: sessionId
         val session = _activeSessions.value.firstOrNull { it.sessionId == localSessionId && !it.isIncoming } ?: return
-        if (!WebShareHtmlRenderer.isSameIp(remoteIp, session.device.ip)) return
-        canceledSessionIds.add(session.sessionId)
+        val expectedRemoteIp = remoteSessionDevices[localSessionId]?.ip ?: session.device.ip
+        if (!WebShareHtmlRenderer.isSameIp(remoteIp, expectedRemoteIp)) return
+        if (!sessionLifecycle.requestCancellation(session.sessionId)) return
+        cancelOutgoingPinWait(session.sessionId)
         session.status = TransferStatus.Canceled
         session.endTime = System.currentTimeMillis()
         updateSessionState(session)
     }
 
     fun cancelTransfer(sessionId: String) {
-        canceledSessionIds.add(sessionId)
         val session = _activeSessions.value.firstOrNull { it.sessionId == sessionId }
+        if (session != null && !sessionLifecycle.requestCancellation(sessionId)) return
         if (session != null) {
+            cancelOutgoingPinWait(sessionId)
             session.status = TransferStatus.Canceled
             session.endTime = System.currentTimeMillis()
             updateSessionState(session)
@@ -1056,31 +1257,36 @@ class LocalSendManager(
             incomingApprovalDeferreds[sessionId]?.complete(IncomingDecision.Rejected)
         } else {
             scope.launch(Dispatchers.IO) {
-                val remoteId = remoteSessionIds[sessionId] ?: sessionId
-                client.cancelUpload(session.device, remoteId)
+                val remoteId = sessionLifecycle.remoteSessionId(sessionId) ?: sessionId
+                val targetDevice = remoteSessionDevices[sessionId] ?: session.device
+                client.cancelUpload(targetDevice, remoteId)
             }
         }
     }
 
+    private fun cancelOutgoingPinWait(sessionId: String) {
+        outgoingPinDeferreds.remove(sessionId)?.complete(null)
+        outgoingPinPromptSlot.clear(sessionId)
+    }
+
     private fun addHistory(item: TransferHistoryItem) {
-        _transferHistory.update { current ->
-            val updated = (listOf(item) + current).take(200)
-            persistHistory(updated)
-            updated
-        }
+        updateTransferHistory { current -> (listOf(item) + current).take(200) }
     }
 
     fun clearHistory() {
-        _transferHistory.value = emptyList()
-        persistHistory(emptyList())
+        updateTransferHistory { emptyList() }
     }
 
     fun deleteHistoryItem(id: String) {
-        _transferHistory.update { current ->
-            val updated = current.filterNot { item -> item.id == id }
-            persistHistory(updated)
-            updated
-        }
+        updateTransferHistory { current -> current.filterNot { item -> item.id == id } }
+    }
+
+    private fun updateTransferHistory(transform: (List<TransferHistoryItem>) -> List<TransferHistoryItem>) {
+        historyPersistenceOrder.updateState(
+            state = _transferHistory,
+            transform = transform,
+            persist = ::persistHistory,
+        )
     }
 
     fun updateSettings(transform: (AppSettings) -> AppSettings) {
@@ -1341,4 +1547,89 @@ internal fun resolveFavoriteSendTarget(
         return targetDevice
     }
     return probeDevice(targetDevice.ip, targetDevice.port) ?: targetDevice
+}
+
+class PinPromptSlot {
+    private val _state = MutableStateFlow<PinPromptRequest?>(null)
+    val state: StateFlow<PinPromptRequest?> = _state.asStateFlow()
+
+    fun tryPublish(
+        prompt: PinPromptRequest,
+        onOccupied: () -> Unit,
+    ): Boolean {
+        if (_state.compareAndSet(null, prompt)) return true
+        onOccupied()
+        return false
+    }
+
+    fun clear(sessionId: String) {
+        while (true) {
+            val current = _state.value ?: return
+            if (current.sessionId != sessionId) return
+            if (_state.compareAndSet(current, null)) return
+        }
+    }
+}
+
+class HistoryPersistenceOrder<T> {
+    private val mutex = Mutex()
+    private val updateLock = Any()
+    private val requestedRevision = AtomicLong()
+    private var isLoading = false
+    private val pendingTransforms = mutableListOf<(T) -> T>()
+
+    fun request(): Long = requestedRevision.incrementAndGet()
+
+    fun beginLoad() =
+        synchronized(updateLock) {
+            isLoading = true
+            pendingTransforms.clear()
+        }
+
+    fun completeLoad(
+        loaded: T,
+        apply: (T) -> Unit,
+        persist: (T) -> Unit,
+    ) = synchronized(updateLock) {
+        var merged = loaded
+        pendingTransforms.forEach { transform -> merged = transform(merged) }
+        val changedWhileLoading = pendingTransforms.isNotEmpty()
+        pendingTransforms.clear()
+        isLoading = false
+        apply(merged)
+        if (changedWhileLoading) persist(merged)
+    }
+
+    fun updateState(
+        state: MutableStateFlow<T>,
+        transform: (T) -> T,
+        persist: (T) -> Unit,
+    ) = synchronized(updateLock) {
+        while (true) {
+            val current = state.value
+            val updated = transform(current)
+            if (state.compareAndSet(current, updated)) {
+                if (isLoading) {
+                    pendingTransforms += transform
+                } else {
+                    persist(updated)
+                }
+                return@synchronized
+            }
+        }
+    }
+
+    suspend fun writeIfLatest(
+        revision: Long,
+        write: suspend () -> Unit,
+    ): Boolean {
+        mutex.lock()
+        try {
+            if (revision != requestedRevision.get()) return false
+            write()
+            return true
+        } finally {
+            mutex.unlock()
+        }
+    }
 }

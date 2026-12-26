@@ -36,17 +36,21 @@ import java.io.File
 object TransferNotifier {
     private const val TAG = "TransferNotifier"
 
-    const val CHANNEL_RECEIVE = "localsend_receive"
-    const val CHANNEL_RECEIVE_REQUEST = "localsend_receive_request_v2"
-
-    /**
-     * 旧版接收请求渠道。渠道创建后音效与震动属性不可再改，升级到 [CHANNEL_RECEIVE_REQUEST]
-     * 时一并删除，避免设置页出现两个同名渠道。
-     */
-    private const val CHANNEL_RECEIVE_REQUEST_LEGACY = "localsend_receive_request"
-    const val CHANNEL_SEND = "localsend_send"
+    // Channel lock-screen visibility is immutable after creation, so privacy changes require new IDs.
+    const val CHANNEL_RECEIVE = "localsend_receive_v2"
+    const val CHANNEL_RECEIVE_REQUEST = "localsend_receive_request_v3"
+    const val CHANNEL_SEND = "localsend_send_v2"
     const val CHANNEL_SERVICE = "localsend_service"
-    const val CHANNEL_LIVE = "localsend_live_channel"
+    const val CHANNEL_LIVE = "localsend_live_channel_v2"
+
+    private val LEGACY_CHANNEL_IDS =
+        listOf(
+            "localsend_live_channel",
+            "localsend_receive",
+            "localsend_receive_request",
+            "localsend_receive_request_v2",
+            "localsend_send",
+        )
 
     /** Android 16+ (API 36+) 的「允许提升型通知」权限页（Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS）。 */
     private const val ACTION_NOTIFICATION_PROMOTION_SETTINGS = "android.settings.APP_NOTIFICATION_PROMOTION_SETTINGS"
@@ -78,7 +82,7 @@ object TransferNotifier {
                 NotificationManager.IMPORTANCE_HIGH,
             ).apply {
                 description = context.getString(R.string.notif_channel_live_desc)
-                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                lockscreenVisibility = LiveUpdatesCompat.LOCKSCREEN_VISIBILITY
                 setShowBadge(false)
                 enableVibration(false)
                 setSound(null, null)
@@ -90,7 +94,7 @@ object TransferNotifier {
                 NotificationManager.IMPORTANCE_LOW,
             ).apply {
                 description = context.getString(R.string.notif_channel_receive_desc)
-                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                lockscreenVisibility = LiveUpdatesCompat.LOCKSCREEN_VISIBILITY
                 setShowBadge(false)
             }
         // 接收请求需要用户及时处理（60 秒内不响应即视为拒绝），必须高优先级提醒而非静默通知。
@@ -103,7 +107,7 @@ object TransferNotifier {
                 NotificationManager.IMPORTANCE_HIGH,
             ).apply {
                 description = context.getString(R.string.notif_channel_receive_request_desc)
-                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                lockscreenVisibility = LiveUpdatesCompat.LOCKSCREEN_VISIBILITY
                 setShowBadge(true)
                 enableVibration(true)
                 vibrationPattern = RECEIVE_REQUEST_VIBRATION
@@ -124,7 +128,7 @@ object TransferNotifier {
                 NotificationManager.IMPORTANCE_LOW,
             ).apply {
                 description = context.getString(R.string.notif_channel_send_desc)
-                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                lockscreenVisibility = LiveUpdatesCompat.LOCKSCREEN_VISIBILITY
                 setShowBadge(false)
             }
         val serviceChannel =
@@ -141,10 +145,11 @@ object TransferNotifier {
         nm.createNotificationChannel(receiveRequestChannel)
         nm.createNotificationChannel(sendChannel)
         nm.createNotificationChannel(serviceChannel)
-        // 旧渠道必须在新建后清理，否则设置页会同时出现新旧两个渠道。删除会连带取消旧渠道
-        // 已发出的通知，且系统设置页会累计「已删除渠道」计数，因此只在迁移时删一次。
-        runCatching { nm.deleteNotificationChannel(CHANNEL_RECEIVE_REQUEST_LEGACY) }
-            .onFailure { Log.w(TAG, "delete legacy notification channel failed", it) }
+        // Delete legacy IDs only after replacements exist; deletion also cancels notifications on those channels.
+        LEGACY_CHANNEL_IDS.forEach { channelId ->
+            runCatching { nm.deleteNotificationChannel(channelId) }
+                .onFailure { Log.w(TAG, "delete legacy notification channel failed: $channelId", it) }
+        }
     }
 
     fun buildForegroundNotification(
@@ -381,7 +386,7 @@ object TransferNotifier {
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 // 消息类别只影响系统把会话归到「消息」分区，不改变是否悬浮或是否绕过勿扰
                 .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setVisibility(LiveUpdatesCompat.LOCKSCREEN_VISIBILITY)
                 .setContentIntent(appPendingIntent(context))
                 .setAutoCancel(true)
                 .addAction(
@@ -471,6 +476,7 @@ object TransferNotifier {
                 .setSmallIcon(resultIcon)
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                 .setContentIntent(resultContentIntent(context, session))
+                .setVisibility(LiveUpdatesCompat.LOCKSCREEN_VISIBILITY)
                 .setOngoing(false)
                 .setAutoCancel(true)
         // 接收完成且含 apk：追加“安装”直达动作；无 apk 或来源不可访问时不添加

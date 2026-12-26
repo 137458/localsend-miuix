@@ -4,6 +4,7 @@ package org.localsend.miuix.ui.coui.page
 
 import android.os.Build
 import android.widget.Toast
+import androidx.annotation.ChecksSdkIntAtLeast
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -165,7 +166,7 @@ fun CouiHistoryScreen(
     val density = LocalDensity.current
     // 筛选胶囊凝光采样源：带页面底色绘制，避免滚动卡片之间透明像素在玻璃边缘产生暗框；主题切换时随底色重建
     val filterBackdrop =
-        if (Build.VERSION.SDK_INT >= COUI_SEGMENTED_CONTROL_MIN_SDK) {
+        if (shouldUseCouiSegmentedControl(Build.VERSION.SDK_INT)) {
             key(scheme.background) {
                 rememberCouiBackdrop(
                     diagnosticName = "coui-history-filter",
@@ -344,6 +345,9 @@ fun CouiHistoryScreen(
 /** 库分段控件的系统门槛：材质与滑动着色依赖 Android 14（API 34），库函数本身带 RequiresApi(34)。 */
 private const val COUI_SEGMENTED_CONTROL_MIN_SDK = 34
 
+@ChecksSdkIntAtLeast(api = COUI_SEGMENTED_CONTROL_MIN_SDK)
+internal fun shouldUseCouiSegmentedControl(sdkInt: Int): Boolean = sdkInt >= COUI_SEGMENTED_CONTROL_MIN_SDK
+
 /**
  * 筛选栏：Android 14 及以上使用带凝光背景采样的库 [SegmentedControl] 悬浮椭圆胶囊，
  * Android 12-13 退回同形制的单胶囊外框三段切换；外层保持透明，让滚动内容从胶囊下方穿过。
@@ -362,7 +366,7 @@ private fun CouiHistoryFilterBar(
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                 .padding(horizontal = CouiPageDefaults.horizontalMargin, vertical = 8.dp),
     ) {
-        if (Build.VERSION.SDK_INT >= COUI_SEGMENTED_CONTROL_MIN_SDK) {
+        if (shouldUseCouiSegmentedControl(Build.VERSION.SDK_INT)) {
             CouiLibraryFilterTabs(
                 labels = labels,
                 selectedIndex = selectedIndex,
@@ -375,7 +379,7 @@ private fun CouiHistoryFilterBar(
     }
 }
 
-/** 库分支：先判版本再进来，RequiresApi 守卫必须是 SDK_INT 比较，否则 Lint 报 CallRequiresApi。 */
+/** 库分支：仅在通过 SDK 版本检查后调用。 */
 @RequiresApi(COUI_SEGMENTED_CONTROL_MIN_SDK)
 @Composable
 private fun CouiLibraryFilterTabs(

@@ -1,11 +1,19 @@
 package org.localsend.miuix
 
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.localsend.miuix.core.ChecksumHeaders
 import org.localsend.miuix.network.CommitState
 import org.localsend.miuix.network.PendingUploads
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 /** 覆盖接收端“先落临时文件、校验通过才转正”的决策表，包括幂等、状态查询、越权与超时清理。 */
 class PendingUploadsTest {
@@ -34,6 +42,8 @@ class PendingUploadsTest {
         },
         discardAction = { probe.discards++ },
     )
+
+    private fun reservation(result: PendingUploads.ReserveResult): PendingUploads.DecisionReservation = (result as? PendingUploads.ReserveResult.Reserved)?.reservation ?: error("Expected a reserved decision")
 
     @Test
     fun commitKeepsFileAndConsumesEntry() {
@@ -116,6 +126,174 @@ class PendingUploadsTest {
     }
 
     @Test
+    fun pendingSessionProtectionEndsWhenItsEntryExpires() {
+        var now = 1_000L
+        val uploads = PendingUploads { now }
+        uploads.register(entry(Probe(), createdAt = now))
+
+        assertTrue(uploads.hasPendingSession("session-1"))
+        assertFalse(uploads.hasPendingSession("session-2"))
+
+        now += 1_000L
+        uploads.discardExpired(ttlMs = 1_000L)
+
+        assertFalse("过期条目不应继续阻止 stale 会话清理", uploads.hasPendingSession("session-1"))
+    }
+
+    @Test
+    fun concurrentSameDecisionSharesOneFileOperationAndOppositeDecisionConflicts() {
+        val callbackEntered = CountDownLatch(1)
+        val releaseCallback = CountDownLatch(1)
+        val probe = Probe()
+        val uploads = PendingUploads { 100L }
+        val entry =
+            PendingUploads.Entry(
+                sessionId = "session-1",
+                fileId = "file-1",
+                token = "token-1",
+                deviceIp = "192.168.1.10",
+                createdAt = 0L,
+                commitAction = {
+                    probe.commits++
+                    callbackEntered.countDown()
+                    check(releaseCallback.await(5, TimeUnit.SECONDS))
+                    true
+                },
+                discardAction = { probe.discards++ },
+            )
+        uploads.register(entry)
+        val firstReservation = reservation(uploads.reserveCommit("session-1", "file-1", "token-1", entry.attemptId))
+        val firstResult = AtomicReference<PendingUploads.CommitResult?>()
+        val executor = Thread { firstResult.set(uploads.execute(firstReservation)) }
+        executor.start()
+        assertTrue("commit callback did not start", callbackEntered.await(2, TimeUnit.SECONDS))
+
+        val duplicate = reservation(uploads.reserveCommit("session-1", "file-1", "token-1", entry.attemptId))
+        assertFalse("only one request may execute the file operation", duplicate.executor)
+        assertEquals(
+            "opposite decision conflicts with the reserved commit",
+            PendingUploads.ReserveResult.Conflict,
+            uploads.reserveReject("session-1", "file-1", "token-1", entry.attemptId),
+        )
+        assertEquals(1, probe.commits)
+
+        releaseCallback.countDown()
+        executor.join(2_000L)
+        assertFalse("commit executor did not finish", executor.isAlive)
+        assertEquals(CommitState.COMMITTED, firstResult.get()?.state)
+        assertEquals(CommitState.COMMITTED, runBlocking { uploads.await(duplicate).state })
+        assertEquals("duplicate requests share the first result", 1, probe.commits)
+        assertEquals(0, probe.discards)
+    }
+
+    @Test
+    fun cancellationAndExpiryDoNotWaitForReservedCommitOrDeleteItsFile() {
+        var now = 1_000L
+        val callbackEntered = CountDownLatch(1)
+        val releaseCallback = CountDownLatch(1)
+        val probe = Probe()
+        val uploads = PendingUploads { now }
+        val entry =
+            PendingUploads.Entry(
+                sessionId = "session-1",
+                fileId = "file-1",
+                token = "token-1",
+                deviceIp = "192.168.1.10",
+                createdAt = now,
+                commitAction = {
+                    callbackEntered.countDown()
+                    check(releaseCallback.await(5, TimeUnit.SECONDS))
+                    probe.commits++
+                    true
+                },
+                discardAction = { probe.discards++ },
+            )
+        uploads.register(entry)
+        val reservation = reservation(uploads.reserveCommit("session-1", "file-1", "token-1", entry.attemptId))
+        val executor = Thread { uploads.execute(reservation) }
+        executor.start()
+        assertTrue("commit callback did not start", callbackEntered.await(2, TimeUnit.SECONDS))
+
+        now += ChecksumHeaders.PENDING_TTL_MS
+        assertEquals("cancel skips a file whose decision already linearized", 0, uploads.discardSession("session-1"))
+        assertTrue("stop skips a file whose decision already linearized", uploads.discardAll().isEmpty())
+        assertTrue("expiry skips a file whose decision already linearized", uploads.discardExpired().isEmpty())
+        assertTrue("reserved file remains visible while commit is running", uploads.inFlightFileIds("session-1").contains("file-1"))
+        assertEquals(0, probe.discards)
+
+        releaseCallback.countDown()
+        executor.join(2_000L)
+        assertFalse("commit executor did not finish", executor.isAlive)
+        assertEquals(CommitState.COMMITTED, uploads.resolvedState("session-1", "file-1", "token-1", entry.attemptId))
+        assertEquals(1, probe.commits)
+        assertEquals(0, probe.discards)
+    }
+
+    @Test
+    fun cleanupForOldAttemptCannotRemoveNewRetryEntry() {
+        val probe = Probe()
+        val uploads = PendingUploads { 100L }
+        val oldEntry = entry(probe)
+        uploads.register(oldEntry)
+        val newEntry = entry(probe, createdAt = 1L)
+        uploads.register(newEntry)
+
+        assertFalse(uploads.discardForFile("session-1", "file-1", oldEntry.attemptId))
+        assertEquals(CommitState.PENDING, uploads.state("session-1", "file-1", "token-1"))
+        assertEquals(CommitState.COMMITTED, uploads.commit("session-1", "file-1", "token-1").state)
+        assertEquals(1, probe.commits)
+    }
+
+    @Test
+    fun unrelatedEntryCanRegisterWhileAnotherEntryIsBeingDiscarded() {
+        val enteredCallback = CountDownLatch(1)
+        val releaseCallback = CountDownLatch(1)
+        val otherRegistered = CountDownLatch(1)
+        val otherState = AtomicReference<CommitState?>(null)
+        val now = ChecksumHeaders.PENDING_TTL_MS
+        val uploads = PendingUploads { now }
+        val oldEntry =
+            PendingUploads.Entry(
+                sessionId = "session-1",
+                fileId = "file-1",
+                token = "token-1",
+                deviceIp = "192.168.1.10",
+                createdAt = 0L,
+                commitAction = { true },
+                discardAction = {
+                    enteredCallback.countDown()
+                    check(releaseCallback.await(5, TimeUnit.SECONDS))
+                },
+            )
+        uploads.register(oldEntry)
+
+        val expiration =
+            Thread {
+                uploads.discardExpired()
+            }
+        val registration =
+            Thread {
+                uploads.register(entry(Probe(), sessionId = "session-2", fileId = "file-2", createdAt = now))
+                otherState.set(uploads.state("session-2", "file-2", "token-1"))
+                otherRegistered.countDown()
+            }
+        expiration.start()
+
+        try {
+            assertTrue("expiration callback did not start", enteredCallback.await(2, TimeUnit.SECONDS))
+            registration.start()
+            assertTrue("unrelated file registration was blocked", otherRegistered.await(2, TimeUnit.SECONDS))
+            assertEquals(CommitState.PENDING, otherState.get())
+        } finally {
+            releaseCallback.countDown()
+            expiration.join(2_000L)
+            registration.join(2_000L)
+        }
+        assertFalse("expiration worker did not finish", expiration.isAlive)
+        assertFalse("registration worker did not finish", registration.isAlive)
+    }
+
+    @Test
     fun statusReportsDiscardedAfterReject() {
         val probe = Probe()
         val uploads = PendingUploads { 100L }
@@ -173,6 +351,164 @@ class PendingUploadsTest {
         assertEquals(0, probe.commits)
         assertEquals("超时后状态可查询为已丢弃", CommitState.DISCARDED, uploads.state("session-1", "file-1", "token-1"))
         assertEquals(0, uploads.discardExpired().size)
+    }
+
+    @Test
+    fun expiredUploadCannotBeCommittedBeforeTheSweep() {
+        val probe = Probe()
+        var now = 1_000L
+        val uploads = PendingUploads { now }
+        uploads.register(entry(probe, createdAt = now))
+
+        now += 59_999L
+        assertEquals(CommitState.PENDING, uploads.state("session-1", "file-1", "token-1"))
+
+        now += 1L
+        val attemptId = checkNotNull(uploads.currentAttemptId("session-1", "file-1", "token-1"))
+        assertEquals(
+            PendingUploads.ReserveResult.Resolved(CommitState.DISCARDED),
+            uploads.reserveCommit("session-1", "file-1", "token-1", attemptId, allowNewDecision = false),
+        )
+        assertEquals(0, probe.commits)
+        assertEquals(1, probe.discards)
+        assertEquals(CommitState.DISCARDED, uploads.commit("session-1", "file-1", "token-1").state)
+        assertTrue(uploads.discardExpired().isEmpty())
+    }
+
+    @Test
+    fun statusQueryExpiresPendingUploadBeforeBackgroundSweep() {
+        val probe = Probe()
+        var now = 1_000L
+        val uploads = PendingUploads { now }
+        uploads.register(entry(probe, createdAt = now))
+
+        now += ChecksumHeaders.PENDING_TTL_MS
+
+        assertEquals(CommitState.DISCARDED, uploads.state("session-1", "file-1", "token-1"))
+        assertEquals(0, probe.commits)
+        assertEquals("状态查询到期时应在锁外回收暂存文件", 1, probe.discards)
+        assertTrue(uploads.hasPendingSession("session-1").not())
+    }
+
+    @Test
+    fun terminalReplayReturnsSavedDecisionAndCannotStartANewDecision() {
+        val probe = Probe()
+        val uploads = PendingUploads { 100L }
+        val entry = entry(probe)
+        uploads.register(entry)
+
+        val first = reservation(uploads.reserveCommit("session-1", "file-1", "token-1", entry.attemptId))
+        assertEquals(CommitState.COMMITTED, uploads.execute(first).state)
+
+        assertEquals(
+            PendingUploads.ReserveResult.Resolved(CommitState.COMMITTED),
+            uploads.reserveCommit("session-1", "file-1", "token-1", entry.attemptId, allowNewDecision = false),
+        )
+        assertEquals(
+            "a completed commit is replayed even when the caller asked for reject",
+            PendingUploads.ReserveResult.Resolved(CommitState.COMMITTED),
+            uploads.reserveReject("session-1", "file-1", "token-1", entry.attemptId, allowNewDecision = false),
+        )
+        assertEquals(1, probe.commits)
+        assertEquals(0, probe.discards)
+    }
+
+    @Test
+    fun terminalRequestCannotReserveAnUnresolvedPendingEntry() {
+        val probe = Probe()
+        val uploads = PendingUploads { 100L }
+        val entry = entry(probe)
+        uploads.register(entry)
+
+        assertEquals(
+            PendingUploads.ReserveResult.Missing,
+            uploads.reserveCommit("session-1", "file-1", "token-1", entry.attemptId, allowNewDecision = false),
+        )
+        assertEquals(0, probe.commits)
+        assertEquals(0, probe.discards)
+        assertEquals(CommitState.PENDING, uploads.state("session-1", "file-1", "token-1"))
+        assertNull("terminal session cannot authorize a new decision from an unreserved upload", uploads.decisionOwner("session-1", "file-1", "token-1"))
+    }
+
+    @Test
+    fun failedDecisionCompletesDuplicateReservationWithDiscardedState() {
+        val probe = Probe()
+        val uploads = PendingUploads { 100L }
+        val entry =
+            PendingUploads.Entry(
+                sessionId = "session-1",
+                fileId = "file-1",
+                token = "token-1",
+                deviceIp = "192.168.1.10",
+                createdAt = 0L,
+                commitAction = { throw IllegalStateException("storage failure") },
+                discardAction = { probe.discards++ },
+            )
+        uploads.register(entry)
+
+        val first = reservation(uploads.reserveCommit("session-1", "file-1", "token-1", entry.attemptId))
+        val duplicate = reservation(uploads.reserveCommit("session-1", "file-1", "token-1", entry.attemptId))
+
+        assertEquals(CommitState.DISCARDED, uploads.execute(first).state)
+        assertEquals(CommitState.DISCARDED, runBlocking { uploads.await(duplicate).state })
+        assertEquals(1, probe.discards)
+    }
+
+    @Test
+    fun cancellingDuplicateWaitDoesNotCancelAcceptedDecision() =
+        runBlocking {
+            val callbackEntered = CountDownLatch(1)
+            val releaseCallback = CountDownLatch(1)
+            val uploads = PendingUploads { 100L }
+            val entry =
+                PendingUploads.Entry(
+                    sessionId = "session-1",
+                    fileId = "file-1",
+                    token = "token-1",
+                    deviceIp = "192.168.1.10",
+                    createdAt = 0L,
+                    commitAction = {
+                        callbackEntered.countDown()
+                        check(releaseCallback.await(5, TimeUnit.SECONDS))
+                        true
+                    },
+                    discardAction = {},
+                )
+            uploads.register(entry)
+            val first = reservation(uploads.reserveCommit("session-1", "file-1", "token-1", entry.attemptId))
+            val executor = Thread { uploads.execute(first) }
+            executor.start()
+            assertTrue("commit callback did not start", callbackEntered.await(2, TimeUnit.SECONDS))
+            val duplicate = reservation(uploads.reserveCommit("session-1", "file-1", "token-1", entry.attemptId))
+
+            var timedOut = false
+            try {
+                withTimeout(25L) { uploads.await(duplicate) }
+            } catch (_: TimeoutCancellationException) {
+                timedOut = true
+            }
+            assertTrue("duplicate waiter should remain cancellable", timedOut)
+
+            releaseCallback.countDown()
+            executor.join(2_000L)
+            assertFalse("accepted decision was cancelled with its duplicate waiter", executor.isAlive)
+            assertEquals(CommitState.COMMITTED, uploads.state("session-1", "file-1", "token-1"))
+        }
+
+    @Test
+    fun resolutionIsOnlyReadableDuringItsRetentionWindowBeforeTheSweep() {
+        val probe = Probe()
+        var now = 1_000L
+        val uploads = PendingUploads { now }
+        uploads.register(entry(probe, createdAt = now))
+        assertEquals(CommitState.COMMITTED, uploads.commit("session-1", "file-1", "token-1").state)
+
+        now += 299_999L
+        assertEquals(CommitState.COMMITTED, uploads.state("session-1", "file-1", "token-1"))
+        now += 1L
+        assertNull(uploads.state("session-1", "file-1", "token-1"))
+        assertNull(uploads.commit("session-1", "file-1", "token-1").state)
+        assertEquals(1, probe.commits)
     }
 
     @Test

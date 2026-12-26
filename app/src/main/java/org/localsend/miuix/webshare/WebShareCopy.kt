@@ -65,6 +65,7 @@ data class WebShareCopy(
     val contentUpdated: String = "",
     val refresh: String = "",
     val pastedImageUploading: String = "",
+    val previewTooLarge: String = "",
 ) {
     fun pageTitle(alias: String): String = "$alias - $pageTitleSuffix"
 
@@ -118,6 +119,7 @@ data class WebShareCopy(
             "contentUpdated" to contentUpdated,
             "refresh" to refresh,
             "pastedImageUploading" to pastedImageUploading,
+            "previewTooLarge" to previewTooLarge,
         )
 
     companion object {
@@ -182,6 +184,7 @@ data class WebShareCopy(
                 contentUpdated = "手机端共享内容已更新",
                 refresh = "刷新",
                 pastedImageUploading = "检测到剪贴板图片，正在上传...",
+                previewTooLarge = "文本预览仅支持不超过 1 MiB 的文件，请下载查看。",
             )
 
         val English =
@@ -245,6 +248,7 @@ data class WebShareCopy(
                 contentUpdated = "Shared content updated on phone",
                 refresh = "Refresh",
                 pastedImageUploading = "Clipboard image detected, uploading...",
+                previewTooLarge = "Text preview is limited to 1 MiB. Download the file to view it.",
             )
 
         fun fromAcceptLanguage(header: String?): WebShareCopy = if (prefersChinese(header)) Chinese else English

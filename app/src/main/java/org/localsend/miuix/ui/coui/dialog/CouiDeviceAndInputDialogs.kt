@@ -259,11 +259,12 @@ internal fun CouiPinDialog(
 @Composable
 internal fun CouiTargetDevicePinDialog(
     show: Boolean,
+    sessionId: String,
     targetAlias: String,
     onDismissRequest: () -> Unit,
     onConfirm: (String) -> Unit,
 ) {
-    var pin by remember(show, targetAlias) { mutableStateOf("") }
+    var pin by remember(sessionId, show) { mutableStateOf("") }
 
     CouiTextInputDialog(
         show = show,

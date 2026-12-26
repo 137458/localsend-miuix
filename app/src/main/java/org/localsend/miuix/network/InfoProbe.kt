@@ -35,7 +35,7 @@ internal object InfoProbe {
                 try {
                     connection =
                         LocalSendHttpClient.open(
-                            url = "$proto://$targetIp:$port$route",
+                            url = "$proto://${targetIp.asUrlHost()}:$port$route",
                             method = "GET",
                             connectTimeoutMs = connectTimeoutMs,
                             readTimeoutMs = readTimeoutMs,
@@ -72,6 +72,13 @@ internal object InfoProbe {
     }
 
     private fun HttpURLConnection.readBody(): String = inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+
+    private fun String.asUrlHost(): String =
+        when {
+            startsWith("[") && endsWith("]") -> this
+            ':' in this -> "[$this]"
+            else -> this
+        }
 
     private fun isSameFingerprint(
         left: String,

@@ -88,7 +88,6 @@ import org.localsend.miuix.manager.UpdateManager
 import org.localsend.miuix.model.FileItem
 import org.localsend.miuix.model.TransferHistoryItem
 import org.localsend.miuix.model.TransferStatus
-import org.localsend.miuix.network.NetworkUtils
 import org.localsend.miuix.ui.component.AppIcons
 import org.localsend.miuix.ui.component.FileThumbnail
 import org.localsend.miuix.ui.component.FileThumbnailContent
@@ -109,6 +108,7 @@ import org.localsend.miuix.ui.coui.component.couiValueChange
 import org.localsend.miuix.ui.coui.theme.couiDangerColor
 import org.localsend.miuix.ui.coui.theme.couiSuccessColor
 import org.localsend.miuix.ui.util.rememberUiTimeText
+import org.localsend.miuix.ui.util.resolveLocalIpSelection
 import org.localsend.miuix.updates.UpdateDownloadState
 import org.localsend.miuix.updates.UpdatePrompt
 import org.localsend.miuix.util.InstallHelper
@@ -510,9 +510,10 @@ internal fun CouiWebShareDialog(
     val selectedFiles by manager.selectedFiles.collectAsStateWithLifecycle()
 
     val isSharing = shares.isNotEmpty()
-    val localIps = remember(show) { NetworkUtils.getLocalIpAddresses() }
-    var selectedIp by remember(localIps) {
-        mutableStateOf(localIps.firstOrNull() ?: "127.0.0.1")
+    val localIps by manager.localIpAddresses.collectAsStateWithLifecycle()
+    var selectedIp by remember { mutableStateOf(localIps.firstOrNull() ?: "127.0.0.1") }
+    LaunchedEffect(localIps) {
+        selectedIp = resolveLocalIpSelection(selectedIp, localIps)
     }
     val urlScheme = if (settings.useHttps) "https" else "http"
     val boundPort by manager.serverPort.collectAsStateWithLifecycle()

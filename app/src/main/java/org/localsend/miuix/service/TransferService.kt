@@ -9,9 +9,35 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.util.Log
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.receiveAsFlow
 import org.localsend.miuix.notification.TransferNotifier
 
 private const val TAG = "TransferService"
+
+enum class ForegroundServiceFailureReason {
+    DataSyncTimeout,
+    ForegroundStartFailed,
+    StartRequestRejected,
+}
+
+data class ForegroundServiceFailure(
+    val reason: ForegroundServiceFailureReason,
+)
+
+class TransferServiceFailureBus {
+    private val failureEvents = Channel<ForegroundServiceFailure>(Channel.UNLIMITED)
+
+    val events = failureEvents.receiveAsFlow()
+
+    fun publish(failure: ForegroundServiceFailure) {
+        failureEvents.trySend(failure)
+    }
+
+    companion object {
+        val shared = TransferServiceFailureBus()
+    }
+}
 
 /**
  * 前台传输服务（Android 14+ dataSync 类型）。
@@ -29,12 +55,6 @@ class TransferService : Service() {
         flags: Int,
         startId: Int,
     ): Int {
-        val action = intent?.action
-        if (action == ACTION_STOP) {
-            stopForegroundService()
-            return START_NOT_STICKY
-        }
-
         acquireLocks()
 
         val sessionCount = intent?.getIntExtra(EXTRA_SESSION_COUNT, 1) ?: 1
@@ -53,9 +73,20 @@ class TransferService : Service() {
             }
         } catch (e: Exception) {
             Log.w(TAG, "startForeground failed", e)
+            TransferServiceFailureBus.shared.publish(ForegroundServiceFailure(ForegroundServiceFailureReason.ForegroundStartFailed))
+            stopForegroundService()
         }
 
         return START_NOT_STICKY
+    }
+
+    override fun onTimeout(
+        startId: Int,
+        fgsType: Int,
+    ) {
+        Log.w(TAG, "Foreground service time limit reached (type=$fgsType, startId=$startId)")
+        TransferServiceFailureBus.shared.publish(ForegroundServiceFailure(ForegroundServiceFailureReason.DataSyncTimeout))
+        stopForegroundService()
     }
 
     private fun acquireLocks() {
@@ -115,33 +146,32 @@ class TransferService : Service() {
 
     companion object {
         private const val ACTION_START = org.localsend.miuix.core.AppActions.ACTION_START_SERVICE
-        private const val ACTION_STOP = org.localsend.miuix.core.AppActions.ACTION_STOP_SERVICE
         private const val EXTRA_SESSION_COUNT = org.localsend.miuix.core.AppActions.EXTRA_SESSION_COUNT
 
         fun start(
             context: Context,
             sessionCount: Int = 1,
-        ) {
-            try {
-                val intent =
-                    Intent(context, TransferService::class.java).apply {
-                        action = ACTION_START
-                        putExtra(EXTRA_SESSION_COUNT, sessionCount)
-                    }
+        ): Boolean {
+            val intent =
+                Intent(context, TransferService::class.java).apply {
+                    action = ACTION_START
+                    putExtra(EXTRA_SESSION_COUNT, sessionCount)
+                }
+            return try {
                 context.startForegroundService(intent)
+                true
             } catch (e: Exception) {
                 Log.w(TAG, "startForegroundService failed", e)
+                TransferServiceFailureBus.shared.publish(ForegroundServiceFailure(ForegroundServiceFailureReason.StartRequestRejected))
+                false
             }
         }
 
         fun stop(context: Context) {
             try {
-                val intent =
-                    Intent(context, TransferService::class.java).apply {
-                        action = ACTION_STOP
-                    }
-                context.startService(intent)
-            } catch (ignored: Exception) {
+                context.stopService(Intent(context, TransferService::class.java))
+            } catch (e: Exception) {
+                Log.w(TAG, "stopService failed", e)
             }
         }
     }

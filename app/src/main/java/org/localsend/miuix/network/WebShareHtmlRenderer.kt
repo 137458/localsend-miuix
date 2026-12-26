@@ -9,6 +9,8 @@ import org.localsend.miuix.webshare.WebShareCopy
  * 纯字符串逻辑，所需数据一律通过函数参数显式传入，不依赖 LocalSendServer 的实例状态。
  */
 internal object WebShareHtmlRenderer {
+    private const val MAX_TEXT_PREVIEW_BYTES = 1_048_576L
+
     /** 简单的 HTML 转义，用于根页展示文件名，避免注入。 */
     private fun escapeHtml(str: String): String =
         str
@@ -50,6 +52,30 @@ internal object WebShareHtmlRenderer {
 
     private val PREVIEWABLE_MIME_PREFIXES = listOf("image/", "video/", "audio/", "text/")
     private val PREVIEWABLE_EXACT_MIMES = setOf("application/json", "application/xml")
+    private val PREVIEWABLE_MEDIA_MIME_PREFIXES = listOf("image/", "video/", "audio/")
+    private val PREVIEWABLE_MEDIA_EXTENSIONS =
+        setOf("png", "jpg", "jpeg", "webp", "gif", "bmp", "svg", "mp4", "webm", "mov", "mkv", "mp3", "wav", "ogg", "flac", "m4a", "aac")
+    private val PREVIEWABLE_TEXT_EXTENSIONS =
+        setOf(
+            "txt",
+            "md",
+            "json",
+            "kt",
+            "java",
+            "py",
+            "js",
+            "ts",
+            "html",
+            "css",
+            "xml",
+            "log",
+            "c",
+            "cpp",
+            "h",
+            "sh",
+            "yml",
+            "yaml",
+        )
     private val PREVIEWABLE_EXTENSIONS =
         setOf(
             "png",
@@ -100,6 +126,20 @@ internal object WebShareHtmlRenderer {
         return ext.isNotEmpty() && ext in PREVIEWABLE_EXTENSIONS
     }
 
+    private fun isTextPreviewable(
+        mimeType: String,
+        fileName: String,
+    ): Boolean {
+        val lowerMime = mimeType.lowercase()
+        val ext = fileName.substringAfterLast('.', "").lowercase()
+        if (PREVIEWABLE_MEDIA_MIME_PREFIXES.any { lowerMime.startsWith(it) } || ext in PREVIEWABLE_MEDIA_EXTENSIONS) {
+            return false
+        }
+        return lowerMime.startsWith("text/") ||
+            lowerMime in PREVIEWABLE_EXACT_MIMES ||
+            ext in PREVIEWABLE_TEXT_EXTENSIONS
+    }
+
     internal fun isSameIp(
         ip1: String,
         ip2: String,
@@ -113,6 +153,23 @@ internal object WebShareHtmlRenderer {
         return false
     }
 
+    internal fun buildPinRequiredHtml(copy: WebShareCopy): String =
+        """
+        <!doctype html>
+        <html lang="${escapeHtml(copy.htmlLang)}">
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width,initial-scale=1">
+        <title>LocalSend</title>
+        <main>
+            <form action="/" method="post">
+                <label for="pin">${escapeHtml(copy.pinPrompt)}</label>
+                <input id="pin" name="pin" type="password" autocomplete="current-password" required>
+                <button type="submit">OK</button>
+            </form>
+        </main>
+        </html>
+        """.trimIndent()
+
     internal fun buildWebShareHtml(
         alias: String,
         session: ShareSession?,
@@ -125,12 +182,13 @@ internal object WebShareHtmlRenderer {
         val textSectionHtml =
             if (textItems.isNotEmpty()) {
                 val textCards =
-                    textItems.joinToString("") { textItem ->
+                    textItems.withIndex().joinToString("") { (index, textItem) ->
                         val escapedText = escapeHtml(textItem.textContent ?: "")
+                        val textId = "text-$index"
                         """
                         <div class="text-card">
-                            <pre class="text-content" id="text-${textItem.id}">$escapedText</pre>
-                            <button class="btn btn-sec" onclick="copyText('text-${textItem.id}')">
+                            <pre class="text-content" id="$textId">$escapedText</pre>
+                            <button class="btn btn-sec" onclick="copyText(this)" data-text-id="$textId">
                                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:6px"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
                                 ${copy.copyText}
                             </button>
@@ -160,16 +218,24 @@ internal object WebShareHtmlRenderer {
                         val downloadUrl = "${LocalSendRoutes.DOWNLOAD}?sessionId=${session?.sessionId}&fileId=${file.id}"
                         val iconSvg = getWebFileSvgIcon(file.mimeType, file.name)
                         val canPreview = isPreviewable(file.mimeType, file.name)
+                        val textPreviewTooLarge =
+                            isTextPreviewable(file.mimeType, file.name) && file.size > MAX_TEXT_PREVIEW_BYTES
                         val previewBtnHtml =
-                            if (canPreview) {
-                                """
-                                <button type="button" class="btn btn-sec preview-btn" onclick="openPreview('$downloadUrl', '${escapeHtml(file.name)}', '${file.mimeType}')" style="margin-right:8px; padding:7px 12px;">
-                                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:4px"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-                                    ${copy.preview}
-                                </button>
-                                """.trimIndent()
-                            } else {
-                                ""
+                            when {
+                                textPreviewTooLarge ->
+                                    """
+                                    <span class="file-meta preview-limit-warning" role="note">${copy.previewTooLarge}</span>
+                                    """.trimIndent()
+
+                                canPreview ->
+                                    """
+                                    <button type="button" class="btn btn-sec preview-btn" onclick="openPreview(this)" data-preview-url="${escapeHtml(downloadUrl)}" data-preview-name="${escapeHtml(file.name)}" data-preview-mime="${escapeHtml(file.mimeType)}" style="margin-right:8px; padding:7px 12px;">
+                                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:4px"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                                        ${copy.preview}
+                                    </button>
+                                    """.trimIndent()
+
+                                else -> ""
                             }
                         """
                         <div class="file-item">
@@ -184,7 +250,7 @@ internal object WebShareHtmlRenderer {
                             </div>
                             <div style="display:flex; align-items:center; flex-shrink:0;">
                                 $previewBtnHtml
-                                <a class="btn btn-primary" href="$downloadUrl" download="${escapeHtml(file.name)}">
+                                <a class="btn btn-primary" href="${escapeHtml(downloadUrl)}" download="${escapeHtml(file.name)}" onclick="downloadShareFile(event, this)">
                                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:6px"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
                                     ${copy.download}
                                 </a>
@@ -200,7 +266,7 @@ internal object WebShareHtmlRenderer {
                             ${copy.sharedFiles}
                         </span>
                         <div style="display:inline-flex;align-items:center;gap:8px;">
-                            ${if (binaryFiles.size > 1 && session != null) """<a href="${LocalSendRoutes.DOWNLOAD_ZIP}?sessionId=${session.sessionId}" class="btn-zip"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg> ${copy.zipAll}</a>""" else ""}
+                            ${if (binaryFiles.size > 1 && session != null) """<a href="${LocalSendRoutes.DOWNLOAD_ZIP}?sessionId=${session.sessionId}" class="btn-zip" download onclick="downloadShareFile(event, this)"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg> ${copy.zipAll}</a>""" else ""}
                             <span class="section-tag">${binaryFiles.size} ${copy.fileCountLabel}</span>
                         </div>
                     </div>
@@ -368,6 +434,7 @@ internal object WebShareHtmlRenderer {
                     .file-details { display: flex; flex-direction: column; max-width: 70%; }
                     .file-name { font-size: 14px; font-weight: 500; word-break: break-all; color: var(--text-main); }
                     .file-meta { font-size: 12px; color: var(--text-sub); margin-top: 2px; }
+                    .preview-limit-warning { max-width: 180px; text-align: right; line-height: 1.3; }
                     .btn {
                         display: inline-flex;
                         align-items: center;
@@ -739,7 +806,7 @@ internal object WebShareHtmlRenderer {
                         <div class="preview-body" id="previewModalBody"></div>
                         <div class="preview-footer">
                             <button type="button" class="btn btn-sec" onclick="closePreview()">${copy.close}</button>
-                            <a id="previewDownloadBtn" class="btn btn-primary" href="#" download>
+                            <a id="previewDownloadBtn" class="btn btn-primary" href="#" download onclick="downloadShareFile(event, this)">
                                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:6px"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
                                 ${copy.download}
                             </a>
@@ -758,12 +825,14 @@ internal object WebShareHtmlRenderer {
 
                 <script>
                     var I18N = ${copy.toJsObject()};
+                    var MAX_TEXT_PREVIEW_BYTES = $MAX_TEXT_PREVIEW_BYTES;
                     var initialSessionId = "${session?.sessionId ?: ""}";
                     var initialFilesCount = ${session?.files?.size ?: 0};
                     var currentXhr = null;
                     var isUploading = false;
+                    var isCheckingShareUpdates = false;
+                    var downloadAuthorization = null;
                     var dragDepth = 0;
-                    var currentPin = null;
 
                     function showToast(msg) {
                         var t = document.getElementById('toast');
@@ -772,8 +841,8 @@ internal object WebShareHtmlRenderer {
                         setTimeout(function() { t.style.opacity = '0'; }, 2000);
                     }
 
-                    function copyText(id) {
-                        var el = document.getElementById(id);
+                    function copyText(button) {
+                        var el = document.getElementById(button.dataset.textId);
                         if (!el) return;
                         navigator.clipboard.writeText(el.innerText).then(function() {
                             showToast(I18N.copied);
@@ -930,7 +999,79 @@ internal object WebShareHtmlRenderer {
                         });
                     }
 
-                    function openPreview(url, name, mime) {
+                    function prepareShareDownload() {
+                        var url = '${LocalSendRoutes.PREPARE_DOWNLOAD}';
+                        if (initialSessionId) url += '?sessionId=' + encodeURIComponent(initialSessionId);
+                        return fetch(url, { method: 'POST', credentials: 'same-origin' });
+                    }
+
+                    function submitBrowserPin(pin) {
+                        return fetch('/', {
+                            method: 'POST',
+                            credentials: 'same-origin',
+                            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                            body: 'pin=' + encodeURIComponent(pin)
+                        });
+                    }
+
+                    async function requestShareDownloadAccess() {
+                        var isFirstAttempt = true;
+                        try {
+                            for (;;) {
+                                var response = await prepareShareDownload();
+                                if (response.status === 200) {
+                                    return true;
+                                }
+                                if (response.status !== 401) {
+                                    showToast(response.status === 429 ? I18N.tooMany : I18N.uploadFailed + ' (HTTP ' + response.status + ')');
+                                    return false;
+                                }
+                                var pin = prompt(isFirstAttempt ? I18N.pinPrompt : I18N.pinRetry);
+                                if (!pin) return false;
+                                var pinResponse = await submitBrowserPin(pin);
+                                isFirstAttempt = false;
+                                if (pinResponse.status === 429) {
+                                    showToast(I18N.tooMany);
+                                    return false;
+                                }
+                                if (pinResponse.status !== 200) continue;
+                            }
+                        } catch (e) {
+                            showToast(I18N.networkFailed);
+                            return false;
+                        }
+                    }
+
+                    function authorizeShareDownload() {
+                        if (!downloadAuthorization) {
+                            downloadAuthorization = requestShareDownloadAccess().finally(function() {
+                                downloadAuthorization = null;
+                            });
+                        }
+                        return downloadAuthorization;
+                    }
+
+                    async function downloadShareFile(event, link) {
+                        event.preventDefault();
+                        var url = link.href;
+                        var name = link.download;
+                        if (!await authorizeShareDownload()) return;
+
+                        var download = document.createElement('a');
+                        download.href = url;
+                        download.download = name;
+                        download.hidden = true;
+                        document.body.appendChild(download);
+                        download.click();
+                        download.remove();
+                    }
+
+                    async function openPreview(button) {
+                        if (!await authorizeShareDownload()) return;
+
+                        var url = button.dataset.previewUrl;
+                        var name = button.dataset.previewName;
+                        var mime = button.dataset.previewMime;
                         var modal = document.getElementById('previewModal');
                         var title = document.getElementById('previewModalTitle');
                         var body = document.getElementById('previewModalBody');
@@ -973,15 +1114,43 @@ internal object WebShareHtmlRenderer {
 
                             fetch(url).then(function(res) {
                                 if (!res.ok) throw new Error('HTTP ' + res.status);
-                                return res.text();
+                                return readTextPreview(res);
                             }).then(function(text) {
                                 pre.innerText = text;
                             }).catch(function(err) {
-                                pre.innerText = 'Failed to load text preview: ' + err.message;
+                                pre.innerText = err && err.message === 'text-preview-too-large'
+                                    ? I18N.previewTooLarge
+                                    : 'Failed to load text preview: ' + err.message;
                             });
                         }
 
                         modal.classList.add('active');
+                    }
+
+                    function readTextPreview(response) {
+                        var reader = response.body && response.body.getReader ? response.body.getReader() : null;
+                        if (!reader) return Promise.reject(new Error('text-preview-stream-unavailable'));
+
+                        var decoder = new TextDecoder();
+                        var chunks = [];
+                        var totalBytes = 0;
+                        function readNext() {
+                            return reader.read().then(function(result) {
+                                if (result.done) return chunks.join('') + decoder.decode();
+                                totalBytes += result.value.byteLength;
+                                if (totalBytes > MAX_TEXT_PREVIEW_BYTES) {
+                                    var limitError = new Error('text-preview-too-large');
+                                    return reader.cancel(limitError).then(function() {
+                                        throw limitError;
+                                    }, function() {
+                                        throw limitError;
+                                    });
+                                }
+                                chunks.push(decoder.decode(result.value, { stream: true }));
+                                return readNext();
+                            });
+                        }
+                        return readNext();
                     }
 
                     function closePreview() {
@@ -1151,7 +1320,6 @@ internal object WebShareHtmlRenderer {
 
                     function executePrepare(reqBody, fileBlobs, totalCount, isFirst, onSuccess) {
                         var url = '/api/localsend/v2/prepare-upload';
-                        if (currentPin) url += '?pin=' + encodeURIComponent(currentPin);
 
                         var xhr = new XMLHttpRequest();
                         currentXhr = xhr;
@@ -1176,8 +1344,15 @@ internal object WebShareHtmlRenderer {
                                     finishError(I18N.pinMissing);
                                     return;
                                 }
-                                currentPin = pinPrompt;
-                                executePrepare(reqBody, fileBlobs, totalCount, false, onSuccess);
+                                submitBrowserPin(pinPrompt).then(function(pinResponse) {
+                                    if (pinResponse.status === 429) {
+                                        finishError(I18N.tooMany);
+                                    } else {
+                                        executePrepare(reqBody, fileBlobs, totalCount, false, onSuccess);
+                                    }
+                                }).catch(function() {
+                                    finishError(I18N.networkFailed);
+                                });
                             } else if (xhr.status === 403) {
                                 finishError(I18N.rejected);
                             } else if (xhr.status === 409) {
@@ -1288,29 +1463,29 @@ internal object WebShareHtmlRenderer {
                         showToast(msg);
                     }
 
-                    function checkShareUpdates() {
-                        if (isUploading) return;
-                        var xhr = new XMLHttpRequest();
-                        var url = '/api/localsend/v2/prepare-download';
-                        if (initialSessionId) url += '?sessionId=' + encodeURIComponent(initialSessionId);
-                        xhr.open('POST', url, true);
-                        xhr.onload = function() {
-                            if (xhr.status === 200) {
-                                try {
-                                    var res = JSON.parse(xhr.responseText);
-                                    var newCount = res.files ? Object.keys(res.files).length : 0;
-                                    if (res.sessionId !== initialSessionId || newCount !== initialFilesCount) {
-                                        var banner = document.getElementById('updateBanner');
-                                        if (banner) banner.style.display = 'flex';
-                                    }
-                                } catch(e) {}
-                            } else if (xhr.status === 404 && initialFilesCount > 0) {
+                    async function checkShareUpdates() {
+                        if (isUploading || isCheckingShareUpdates || downloadAuthorization) return;
+                        isCheckingShareUpdates = true;
+                        try {
+                            var response = await prepareShareDownload();
+                            var shareChanged = response.status === 404 && initialFilesCount > 0;
+                            if (response.status === 200) {
+                                var res = await response.json();
+                                var newCount = res.files ? Object.keys(res.files).length : 0;
+                                shareChanged = res.sessionId !== initialSessionId || newCount !== initialFilesCount;
+                            }
+                            if (shareChanged) {
                                 var banner = document.getElementById('updateBanner');
                                 if (banner) banner.style.display = 'flex';
                             }
-                        };
-                        xhr.send();
+                        } catch (e) {
+                            // A failed poll leaves the current page unchanged.
+                            return;
+                        } finally {
+                            isCheckingShareUpdates = false;
+                        }
                     }
+                    checkShareUpdates();
                     setInterval(checkShareUpdates, 4000);
 
                     function registerBrowserDevice() {

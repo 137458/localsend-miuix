@@ -113,12 +113,13 @@ class WebShareCopyTest {
     @Test
     fun jsMapExposesAllLocalizedChromeStrings() {
         val copy = WebShareCopy.Chinese
-        assertEquals(39, copy.jsMap().size)
+        assertEquals(40, copy.jsMap().size)
         assertEquals(copy.copied, copy.jsMap()["copied"])
         assertEquals(copy.pinPrompt, copy.jsMap()["pinPrompt"])
         assertEquals(copy.modelAndroid, copy.jsMap()["modelAndroid"])
         assertEquals(copy.sendTextTab, copy.jsMap()["sendTextTab"])
         assertEquals(copy.preview, copy.jsMap()["preview"])
+        assertEquals(copy.previewTooLarge, copy.jsMap()["previewTooLarge"])
         assertEquals(copy.cancel, copy.jsMap()["cancel"])
     }
 
@@ -193,5 +194,212 @@ class WebShareCopyTest {
         assertTrue(html.contains("sendTextToPhone"))
         assertTrue(html.contains("updateBanner"))
         assertTrue(html.contains("cancelUpload"))
+    }
+
+    @Test
+    fun textCopyTargetsUseLocalIdsInsteadOfRemoteFileIds() {
+        val firstId = "remote-'\"<>&"
+        val secondId = "remote-second"
+        val session =
+            org.localsend.miuix.model.ShareSession(
+                sessionId = "s1",
+                files =
+                    listOf(
+                        org.localsend.miuix.model.FileItem(
+                            id = firstId,
+                            name = "first.txt",
+                            size = 5,
+                            mimeType = "text/plain",
+                            textContent = "First",
+                        ),
+                        org.localsend.miuix.model.FileItem(
+                            id = secondId,
+                            name = "second.txt",
+                            size = 6,
+                            mimeType = "text/plain",
+                            textContent = "Second",
+                        ),
+                    ),
+            )
+
+        val html = WebShareHtmlRenderer.buildWebShareHtml("DeviceA", session, WebShareCopy.English)
+
+        assertFalse("Remote text ID appeared in rendered HTML", html.contains(firstId))
+        assertFalse("Remote text ID appeared in rendered HTML", html.contains(secondId))
+        assertTrue(html.contains("id=\"text-0\">First</pre>"))
+        assertTrue(html.contains("id=\"text-1\">Second</pre>"))
+        assertTrue(html.contains("onclick=\"copyText(this)\" data-text-id=\"text-0\""))
+        assertTrue(html.contains("onclick=\"copyText(this)\" data-text-id=\"text-1\""))
+    }
+
+    @Test
+    fun previewMetadataIsStoredAsEscapedAttributesNotInterpolatedJavaScript() {
+        val fileName = "Notes '07' <draft> & \"review\".txt"
+        val mimeType = "text/plain; label=\"notes & 'review'\""
+        val session =
+            org.localsend.miuix.model.ShareSession(
+                sessionId = "s1",
+                files =
+                    listOf(
+                        org.localsend.miuix.model.FileItem(
+                            id = "f1",
+                            name = fileName,
+                            size = 12,
+                            mimeType = mimeType,
+                            token = "t1",
+                        ),
+                    ),
+            )
+
+        val html = WebShareHtmlRenderer.buildWebShareHtml("DeviceA", session, WebShareCopy.Chinese)
+
+        assertTrue(html.contains("onclick=\"openPreview(this)\""))
+        assertTrue(html.contains("data-preview-name=\"Notes &#39;07&#39; &lt;draft&gt; &amp; &quot;review&quot;.txt\""))
+        assertTrue(html.contains("data-preview-mime=\"text/plain; label=&quot;notes &amp; &#39;review&#39;&quot;\""))
+        assertFalse(html.contains("onclick=\"openPreview('"))
+    }
+
+    @Test
+    fun oversizedMediaWithTextExtensionKeepsPreviewAvailable() {
+        val files =
+            listOf(
+                "image/png" to "photo.txt",
+                "video/mp4" to "video.md",
+                "audio/mpeg" to "audio.log",
+            ).map { (mimeType, name) ->
+                org.localsend.miuix.model.FileItem(
+                    id = name,
+                    name = name,
+                    size = 1024L * 1024L + 1L,
+                    mimeType = mimeType,
+                )
+            }
+        val session =
+            org.localsend.miuix.model
+                .ShareSession(sessionId = "s1", files = files)
+
+        val html = WebShareHtmlRenderer.buildWebShareHtml("DeviceA", session, WebShareCopy.English)
+
+        files.forEach { file ->
+            assertTrue("Media preview was disabled for ${file.name}", html.contains("data-preview-name=\"${file.name}\""))
+        }
+    }
+
+    @Test
+    fun oversizedTextMimeWithMediaExtensionKeepsPreviewAvailable() {
+        val files =
+            listOf(
+                "text/plain" to "notes.png",
+                "application/json" to "settings.mp4",
+                "application/xml" to "document.mp3",
+            ).map { (mimeType, name) ->
+                org.localsend.miuix.model.FileItem(
+                    id = name,
+                    name = name,
+                    size = 1024L * 1024L + 1L,
+                    mimeType = mimeType,
+                )
+            }
+        val session =
+            org.localsend.miuix.model
+                .ShareSession(sessionId = "s1", files = files)
+
+        val html = WebShareHtmlRenderer.buildWebShareHtml("DeviceA", session, WebShareCopy.English)
+
+        files.forEach { file ->
+            assertTrue("Media preview was disabled for ${file.name}", html.contains("data-preview-name=\"${file.name}\""))
+        }
+    }
+
+    @Test
+    fun oversizedTextPreviewShowsLimitNoticeAndKeepsDownloadAvailable() {
+        val session =
+            org.localsend.miuix.model.ShareSession(
+                sessionId = "s1",
+                files =
+                    listOf(
+                        org.localsend.miuix.model.FileItem(
+                            id = "small",
+                            name = "small.txt",
+                            size = 1024L * 1024L,
+                            mimeType = "text/plain",
+                            token = "small-token",
+                        ),
+                        org.localsend.miuix.model.FileItem(
+                            id = "large",
+                            name = "large.txt",
+                            size = 1024L * 1024L + 1L,
+                            mimeType = "text/plain",
+                            token = "large-token",
+                        ),
+                    ),
+            )
+
+        val html = WebShareHtmlRenderer.buildWebShareHtml("DeviceA", session, WebShareCopy.Chinese)
+
+        assertTrue(html.contains("data-preview-name=\"small.txt\""))
+        assertFalse(html.contains("data-preview-name=\"large.txt\""))
+        assertTrue(html.contains("文本预览仅支持不超过 1 MiB 的文件，请下载查看。"))
+        assertTrue(html.contains("download=\"large.txt\""))
+        assertTrue(html.contains("totalBytes > MAX_TEXT_PREVIEW_BYTES"))
+        assertTrue(html.contains("reader.cancel(limitError)"))
+    }
+
+    @Test
+    fun webShareRunsImmediateAndPeriodicChecksWithoutPromptingForPin() {
+        val html = WebShareHtmlRenderer.buildWebShareHtml("DeviceA", null, WebShareCopy.English)
+        val pollingScript =
+            html
+                .substringAfter("function checkShareUpdates() {", "")
+                .substringBefore("function registerBrowserDevice()")
+
+        assertTrue(pollingScript.isNotEmpty())
+        assertFalse("Background polling should not prompt for the PIN", pollingScript.contains("prompt("))
+        assertTrue("Background polling should use the browser authorization cookie", pollingScript.contains("prepareShareDownload()"))
+        assertTrue(
+            "The check should run once before starting the polling timer",
+            Regex("""}\s*checkShareUpdates\(\);\s*setInterval\(checkShareUpdates, 4000\);""").containsMatchIn(pollingScript),
+        )
+    }
+
+    @Test
+    fun webSharePinEntryUsesPostBodyAndBrowserCookieAuthorization() {
+        val pinPage = WebShareHtmlRenderer.buildPinRequiredHtml(WebShareCopy.English)
+        val html = WebShareHtmlRenderer.buildWebShareHtml("DeviceA", null, WebShareCopy.English)
+        val prepareDownload =
+            html
+                .substringAfter("function prepareShareDownload() {", "")
+                .substringBefore("function submitBrowserPin(pin)")
+
+        assertTrue(pinPage.contains("<form action=\"/\" method=\"post\">"))
+        assertTrue(pinPage.contains("name=\"pin\" type=\"password\""))
+        assertTrue(html.contains("body: 'pin=' + encodeURIComponent(pin)"))
+        assertTrue(prepareDownload.contains("credentials: 'same-origin'"))
+        assertFalse(prepareDownload.contains("pin="))
+        assertFalse(html.contains("currentPin"))
+    }
+
+    @Test
+    fun webShareDownloadAndPreviewActionsUseAuthorizationHandlers() {
+        val session =
+            org.localsend.miuix.model.ShareSession(
+                sessionId = "share-session",
+                files =
+                    listOf(
+                        org.localsend.miuix.model
+                            .FileItem(id = "image", name = "photo.png", size = 10, mimeType = "image/png"),
+                        org.localsend.miuix.model
+                            .FileItem(id = "notes", name = "notes.txt", size = 10, mimeType = "text/plain"),
+                    ),
+            )
+
+        val html = WebShareHtmlRenderer.buildWebShareHtml("DeviceA", session, WebShareCopy.English)
+
+        val downloadClick = "onclick=\"downloadShareFile(event, this)\""
+        assertTrue(html.contains("download=\"photo.png\" $downloadClick"))
+        assertTrue(html.contains("download=\"notes.txt\" $downloadClick"))
+        assertTrue(html.contains("class=\"btn-zip\" download $downloadClick"))
+        assertTrue(html.contains("id=\"previewDownloadBtn\" class=\"btn btn-primary\" href=\"#\" download $downloadClick"))
+        assertTrue(html.contains("onclick=\"openPreview(this)\""))
     }
 }

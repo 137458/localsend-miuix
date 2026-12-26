@@ -1,19 +1,25 @@
 package org.localsend.miuix
 
+import com.sun.net.httpserver.HttpServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.localsend.miuix.core.AppJson
 import org.localsend.miuix.core.NetworkConstants
 import org.localsend.miuix.model.Device
 import org.localsend.miuix.model.DeviceDto
 import org.localsend.miuix.model.TransferSession
 import org.localsend.miuix.model.TransferStatus
+import org.localsend.miuix.network.InfoProbe
 import org.localsend.miuix.network.attachmentContentDisposition
 import org.localsend.miuix.network.deviceFromHttpsProbe
 import org.localsend.miuix.network.findPendingCancelTarget
 import org.localsend.miuix.network.isUploadFileAcceptable
+import java.net.InetAddress
+import java.net.InetSocketAddress
 
 class ProtocolConformanceTest {
     @Test
@@ -52,6 +58,39 @@ class ProtocolConformanceTest {
 
         val invalid = DeviceDto(alias = "peer", fingerprint = "BODY-FP", port = 0)
         assertEquals(NetworkConstants.DEFAULT_PORT, deviceFromHttpsProbe(invalid, "192.168.1.9", "CERT-FP").port)
+    }
+
+    @Test
+    fun manualInfoProbeFindsIpv6LiteralHost() {
+        val server = HttpServer.create(InetSocketAddress(InetAddress.getByName("::1"), 0), 0)
+        server.createContext("/api/localsend/v2/info") { exchange ->
+            val response =
+                """{"alias":"peer","fingerprint":"PEER-FP","version":"2.2","port":${server.address.port}}"""
+                    .toByteArray(Charsets.UTF_8)
+            exchange.responseHeaders.add("Content-Type", "application/json")
+            exchange.sendResponseHeaders(200, response.size.toLong())
+            exchange.responseBody.use { it.write(response) }
+        }
+        server.start()
+        try {
+            val device =
+                InfoProbe.probe(
+                    targetIp = "::1",
+                    port = server.address.port,
+                    json = AppJson.default,
+                    localFingerprint = "",
+                    requireBodyFingerprintMatch = false,
+                    connectTimeoutMs = 1_000,
+                    readTimeoutMs = 1_000,
+                    followRedirects = false,
+                )
+
+            assertNotNull("IPv6 literal should be probed successfully", device)
+            assertEquals("::1", device?.ip)
+            assertEquals("http://[::1]:${server.address.port}", device?.url)
+        } finally {
+            server.stop(0)
+        }
     }
 
     @Test

@@ -79,7 +79,15 @@ data class Device(
         get() = deviceIdentityKey(fingerprint, ip, port)
 
     val url: String
-        get() = "$protocol://$ip:$port"
+        get() {
+            val urlHost =
+                when {
+                    ip.startsWith("[") && ip.endsWith("]") -> ip
+                    ':' in ip -> "[$ip]"
+                    else -> ip
+                }
+            return "$protocol://$urlHost:$port"
+        }
 
     /** UI 展示的摘要信息：`ip:port • model`（或未指定 model 时为 deviceType.value）。 */
     val displaySummary: String

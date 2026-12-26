@@ -2,6 +2,7 @@ package org.localsend.miuix.network
 
 import android.content.Context
 import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -154,6 +155,14 @@ class LocalSendClient(
             val pin = targetPin?.trim()?.takeIf { it.isNotEmpty() } ?: return "$baseUrl${LocalSendRoutes.PREPARE_UPLOAD}"
             return "$baseUrl${LocalSendRoutes.PREPARE_UPLOAD}?pin=${URLEncoder.encode(pin, "UTF-8")}"
         }
+
+        internal fun prepareUploadLogTarget(url: String): String =
+            try {
+                val parsed = java.net.URI(url)
+                "${parsed.scheme}://${parsed.rawAuthority}${parsed.rawPath}"
+            } catch (_: Exception) {
+                url.substringBefore('?').substringBefore('#')
+            }
     }
 
     private val json = AppJson.default
@@ -175,6 +184,11 @@ class LocalSendClient(
                 // 发送方按协议为每个待传文件计算 sha256（字段可选，缺失即令接收端放弃完整性校验）；
                 // 仅对 ≤3 份、单份 ≤2 MB 的条目声明，且指纹变化时重算，杜绝握手前的整文件预读与陈旧摘要
                 fillMissingSha256(files, shouldCancel)
+                if (shouldCancel()) {
+                    return@withContext Result.failure(
+                        CancellationException(safeGetString(R.string.session_canceled, "Transfer canceled")),
+                    )
+                }
                 val localDevice = getLocalDevice()
                 val filesMap = files.associate { it.id to it.toDto() }
                 val requestDto =
@@ -193,7 +207,10 @@ class LocalSendClient(
                     try {
                         val candidateDevice = if (host == targetDevice.ip) targetDevice else targetDevice.copy(ip = host)
                         val url = buildPrepareUploadUrl(candidateDevice.url, targetPin)
-                        Log.d(TAG, "prepareUpload: sending handshake via native TLS to $url (candidate host: $host)")
+                        Log.d(
+                            TAG,
+                            "prepareUpload: sending handshake via native TLS to ${prepareUploadLogTarget(url)} (candidate host: $host)",
+                        )
 
                         FingerprintTrust.pin(targetDevice.fingerprint)
                         try {

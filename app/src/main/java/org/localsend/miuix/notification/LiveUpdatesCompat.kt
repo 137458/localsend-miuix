@@ -23,6 +23,8 @@ import org.localsend.miuix.transfer.coarsenedForDisplay
  * 3. 规范化胶囊参数，优化状态栏胶囊与卡片层级展示。
  */
 object LiveUpdatesCompat {
+    const val LOCKSCREEN_VISIBILITY = NotificationCompat.VISIBILITY_PRIVATE
+
     /** JVM-test fallbacks when no Context is available. Production always passes a Context. */
     const val CHIP_TEXT = "Text"
     const val CHIP_COMPLETED = "Done"
@@ -125,7 +127,7 @@ object LiveUpdatesCompat {
                     .setOngoing(true)
                     .setOnlyAlertOnce(true)
                     .setCategory(Notification.CATEGORY_PROGRESS)
-                    .setVisibility(Notification.VISIBILITY_PUBLIC)
+                    .setVisibility(Notification.VISIBILITY_PRIVATE)
                     .setContentIntent(contentIntent)
                     .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
                     .setShortCriticalText(chipSpeedEta)
@@ -199,7 +201,7 @@ object LiveUpdatesCompat {
                 .setSilent(true)
                 .setOnlyAlertOnce(true)
                 .setCategory(NotificationCompat.CATEGORY_PROGRESS)
-                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setVisibility(LOCKSCREEN_VISIBILITY)
                 .setContentIntent(contentIntent)
                 .setProgress(100, session.progressPercent, session.totalBytes <= 0)
                 .addAction(
