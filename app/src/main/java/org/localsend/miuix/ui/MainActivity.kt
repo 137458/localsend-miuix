@@ -9,8 +9,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.navigationevent.NavigationEventDispatcher
-import androidx.navigationevent.NavigationEventDispatcherOwner
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import org.localsend.miuix.R
 import org.localsend.miuix.core.PreferenceKeys
@@ -20,13 +18,7 @@ import org.localsend.miuix.notification.NotificationPermissionPolicy
 import org.localsend.miuix.notification.TransferNotifier
 import org.localsend.miuix.util.AppLanguage
 
-class MainActivity :
-    ComponentActivity(),
-    NavigationEventDispatcherOwner {
-    private val eventDispatcher = NavigationEventDispatcher()
-    override val navigationEventDispatcher: NavigationEventDispatcher
-        get() = eventDispatcher
-
+class MainActivity : ComponentActivity() {
     private lateinit var manager: LocalSendManager
 
     // 现代 Activity Result API 申请权限（包含 Android 13+ 通知与 Android 17+ 局域网前瞻性权限）
@@ -181,7 +173,6 @@ class MainActivity :
 
     override fun onDestroy() {
         super.onDestroy()
-        eventDispatcher.dispose()
         // Discovery and HTTP engines live on the Application process, not this Activity.
         // Stopping them here would drop in-flight transfers when the system recreates
         // or reclaims the Activity while TransferService is still in the foreground.
