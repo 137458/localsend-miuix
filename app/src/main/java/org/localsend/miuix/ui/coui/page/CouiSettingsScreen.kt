@@ -159,7 +159,7 @@ fun CouiSettingsScreen(
 
     // 外层 Box 只负责给 Scaffold 有界约束：库在无界约束下直接 require 失败（Scaffold.kt:81）。
     Box(modifier = Modifier.fillMaxSize()) {
-        // 顶栏玻璃与采样源由库 Scaffold 自建；外围 insets 清零以防和外层 Miuix Scaffold 重复消费。
+        // 顶栏玻璃与采样源由库 Scaffold 自建；外围 insets 清零以防和外层主页面 Scaffold 重复消费。
         Scaffold(
             modifier =
                 Modifier

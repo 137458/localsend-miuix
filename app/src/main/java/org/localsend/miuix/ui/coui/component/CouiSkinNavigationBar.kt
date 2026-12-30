@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -37,20 +38,30 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.itos.coui.backdrop.CouiBackdrop
 import com.itos.coui.effect.CouiFloatingRenderer
 import com.itos.coui.effect.couiButtonFeedback
 import com.itos.coui.effect.couiGlassPanel
+import com.itos.coui.icon.Icon
 import com.itos.coui.layout.Divider
 import com.itos.coui.navigation.CouiNavigationItem
 import com.itos.coui.navigation.NavigationBar
 import com.itos.coui.shape.CouiCapsuleShape
 import com.itos.coui.shape.CouiShape
 import com.itos.coui.theme.CouiTheme
-import top.yukonga.miuix.kmp.basic.Icon
 
 /** 库浮动底栏的系统门槛：材质依赖 Android 14（API 34）新增的 Mesh 绘制 API。 */
 private const val COUI_FLOATING_NAV_BAR_MIN_SDK = 34
+
+/** 每个玻璃节点独立持有渲染器。只有带附件槽的悬浮底栏需要多主体渲染。 */
+@Composable
+internal fun rememberCouiFloatingRendererOrNull(standalone: Boolean = true): CouiFloatingRenderer? {
+    if (Build.VERSION.SDK_INT < COUI_FLOATING_NAV_BAR_MIN_SDK) return null
+    return remember(standalone) {
+        runCatching {
+            if (standalone) CouiFloatingRenderer.standalone() else CouiFloatingRenderer()
+        }.getOrNull()
+    }
+}
 
 /**
  * ColorOS 皮肤底栏（形态 A）：Android 14 及以上用 coUI-Kit 原厂浮动材质底栏，
@@ -61,30 +72,23 @@ private const val COUI_FLOATING_NAV_BAR_MIN_SDK = 34
 @Composable
 internal fun CouiSkinNavigationBar(
     items: List<CouiNavigationItem>,
-    selectedIndex: Int,
+    pagerState: PagerState,
     onSelect: (Int) -> Unit,
-    backdrop: CouiBackdrop,
     modifier: Modifier = Modifier,
 ) {
-    val renderer =
-        if (Build.VERSION.SDK_INT >= COUI_FLOATING_NAV_BAR_MIN_SDK) {
-            remember { runCatching { CouiFloatingRenderer() }.getOrNull() }
-        } else {
-            null
-        }
+    val renderer = rememberCouiFloatingRendererOrNull(standalone = false)
     if (Build.VERSION.SDK_INT >= COUI_FLOATING_NAV_BAR_MIN_SDK && renderer != null) {
         CouiLibraryNavigationBar(
             items = items,
-            selectedIndex = selectedIndex,
+            pagerState = pagerState,
             onSelect = onSelect,
-            backdrop = backdrop,
             renderer = renderer,
             modifier = modifier,
         )
     } else {
         CouiPlainNavigationBar(
             items = items,
-            selectedIndex = selectedIndex,
+            selectedIndex = pagerState.currentPage,
             onSelect = onSelect,
             modifier = modifier,
         )
@@ -96,22 +100,22 @@ internal fun CouiSkinNavigationBar(
 @Composable
 private fun CouiLibraryNavigationBar(
     items: List<CouiNavigationItem>,
-    selectedIndex: Int,
+    pagerState: PagerState,
     onSelect: (Int) -> Unit,
-    backdrop: CouiBackdrop,
     renderer: CouiFloatingRenderer,
     modifier: Modifier = Modifier,
 ) {
     val select = couiValueChange(onSelect)
     NavigationBar(
         modifier = modifier,
-        backdrop = backdrop,
         renderer = renderer,
         items = items,
-        selectedIndex = selectedIndex,
+        selectedIndex = pagerState.currentPage,
+        showSelectionIndicator = true,
+        pagerState = pagerState,
         dark = CouiTheme.isDark,
         hapticFeedbackEnabled = false,
-        onSelection = { if (it != selectedIndex) select(it) },
+        onSelection = { if (it != pagerState.currentPage) select(it) },
     )
 }
 
@@ -191,22 +195,16 @@ internal fun CouiDockedNavigationBar(
     items: List<CouiNavigationItem>,
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
-    backdrop: CouiBackdrop?,
     modifier: Modifier = Modifier,
 ) {
     val scheme = CouiTheme.colorScheme
     val dark = CouiTheme.isDark
     val selectedColor = scheme.accentOnSurface
     val unselectedColor = scheme.onSurfaceVariant
-    val renderer =
-        if (Build.VERSION.SDK_INT >= COUI_FLOATING_NAV_BAR_MIN_SDK && backdrop != null) {
-            remember { runCatching { CouiFloatingRenderer.standalone() }.getOrNull() }
-        } else {
-            null
-        }
+    val renderer = rememberCouiFloatingRendererOrNull()
     val surface =
-        if (Build.VERSION.SDK_INT >= COUI_FLOATING_NAV_BAR_MIN_SDK && backdrop != null && renderer != null) {
-            Modifier.couiGlassPanel(backdrop = backdrop, renderer = renderer, shape = CouiShape(0.dp))
+        if (Build.VERSION.SDK_INT >= COUI_FLOATING_NAV_BAR_MIN_SDK && renderer != null) {
+            Modifier.couiGlassPanel(renderer = renderer, shape = CouiShape(0.dp))
         } else {
             Modifier.background(scheme.surface)
         }

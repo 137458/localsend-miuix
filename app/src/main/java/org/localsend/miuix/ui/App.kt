@@ -7,7 +7,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -15,10 +14,8 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
@@ -30,7 +27,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -44,8 +40,6 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.itos.coui.backdrop.couiBackdrop
-import com.itos.coui.backdrop.rememberCouiBackdrop
 import com.itos.coui.menu.ProvideCouiMenuBackdrop
 import com.itos.coui.navigation.CouiNavigationItem
 import kotlinx.coroutines.Dispatchers
@@ -108,6 +102,7 @@ import top.yukonga.miuix.kmp.nav.transition.NavTransitions
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeController
+import com.itos.coui.layout.Scaffold as CouiScaffold
 
 @Composable
 fun App(manager: LocalSendManager) {
@@ -155,7 +150,6 @@ fun App(manager: LocalSendManager) {
     val themeController = remember(colorSchemeMode) { ThemeController(colorSchemeMode) }
     val uiSkin = remember(settings.uiSkinIndex) { UiSkin.fromIndex(settings.uiSkinIndex) }
     val bottomBarStyle = remember(settings.bottomBarStyleIndex) { BottomBarStyle.fromIndex(settings.bottomBarStyleIndex) }
-    // 非悬浮不创建背景采样层，避免全屏采样空转。
     val dockedBottomBar = bottomBarStyle == BottomBarStyle.DOCKED
 
     // 2. Horizontal Pager State（支持进程重建时恢复离开时的页面）
@@ -449,27 +443,6 @@ fun App(manager: LocalSendManager) {
                 transition = NavTransitions.MiuixDefault,
             ) {
                 entry<AppRoute.Main> {
-                    // 采样层自带不透明底色：页签转场期只录正文会让底栏回填区域露出透明像素
-                    val couiPageBackground =
-                        if (uiSkin == UiSkin.COLOROS) {
-                            com.itos.coui.theme.CouiTheme.colorScheme.background
-                        } else {
-                            MiuixTheme.colorScheme.background
-                        }
-                    val couiBackdrop =
-                        if (uiSkin == UiSkin.COLOROS && (!dockedBottomBar || Build.VERSION.SDK_INT >= 34)) {
-                            key(couiPageBackground) {
-                                rememberCouiBackdrop(
-                                    diagnosticName = "localsend-main",
-                                    drawSource = {
-                                        drawRect(couiPageBackground)
-                                        drawContent()
-                                    },
-                                )
-                            }
-                        } else {
-                            null
-                        }
                     val couiNavItems =
                         remember(tabHome, tabHistory, tabSettings) {
                             listOf(
@@ -478,176 +451,155 @@ fun App(manager: LocalSendManager) {
                                 CouiNavigationItem(title = tabSettings, icon = AppIcons.Settings, selectedIcon = AppIcons.SettingsSelected),
                             )
                         }
-                    val mainEntry: @Composable () -> Unit = {
-                        Scaffold(
-                            bottomBar = {
-                                CompositionLocalProvider(
-                                    LocalTabGesturePosition provides tabGesturePosition,
-                                ) {
-                                    if (dockedBottomBar) {
-                                        // 非悬浮底栏自行承担系统栏 inset 与全宽背景，外层不再追加外边距
-                                        if (uiSkin == UiSkin.COLOROS) {
-                                            CouiDockedNavigationBar(
-                                                items = couiNavItems,
-                                                selectedIndex = pagerState.currentPage,
-                                                onSelect = selectTab,
-                                                backdrop = couiBackdrop,
-                                            )
-                                        } else {
-                                            MiuixDockedNavigationBar(
-                                                items = navigationItems,
-                                                selectedIndex = pagerState.currentPage,
-                                                onItemClick = selectTab,
-                                                badge = { index ->
-                                                    if (index == MainTabs.HOME && incomingTaskCount > 0) {
-                                                        { Badge { Text(incomingTaskCount.toString()) } }
-                                                    } else {
-                                                        null
-                                                    }
-                                                },
-                                            )
-                                        }
-                                    } else {
-                                        Box(
-                                            modifier =
-                                                Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(
-                                                        bottom =
-                                                            if (navBarBottomPadding != 0.dp) {
-                                                                8.dp + navBarBottomPadding
-                                                            } else {
-                                                                20.dp
-                                                            },
-                                                    ),
-                                            contentAlignment = Alignment.BottomCenter,
-                                        ) {
-                                            if (couiBackdrop != null) {
-                                                CouiSkinNavigationBar(
-                                                    items = couiNavItems,
-                                                    selectedIndex = pagerState.currentPage,
-                                                    onSelect = selectTab,
-                                                    backdrop = couiBackdrop,
-                                                )
+                    val bottomBar: @Composable () -> Unit = {
+                        CompositionLocalProvider(
+                            LocalTabGesturePosition provides tabGesturePosition,
+                        ) {
+                            if (dockedBottomBar) {
+                                // 非悬浮底栏自行承担系统栏 inset 与全宽背景，外层不再追加外边距
+                                if (uiSkin == UiSkin.COLOROS) {
+                                    CouiDockedNavigationBar(
+                                        items = couiNavItems,
+                                        selectedIndex = pagerState.currentPage,
+                                        onSelect = selectTab,
+                                    )
+                                } else {
+                                    MiuixDockedNavigationBar(
+                                        items = navigationItems,
+                                        selectedIndex = pagerState.currentPage,
+                                        onItemClick = selectTab,
+                                        badge = { index ->
+                                            if (index == MainTabs.HOME && incomingTaskCount > 0) {
+                                                { Badge { Text(incomingTaskCount.toString()) } }
                                             } else {
-                                                IosLiquidGlassNavigationBar(
-                                                    items = navigationItems,
-                                                    selectedIndex = pagerState.currentPage,
-                                                    onItemClick = selectTab,
-                                                    backdrop = backdrop,
-                                                    badge = { index ->
-                                                        if (index == MainTabs.HOME && incomingTaskCount > 0) {
-                                                            { Badge { Text(incomingTaskCount.toString()) } }
-                                                        } else {
-                                                            null
-                                                        }
-                                                    },
-                                                )
+                                                null
                                             }
-                                        }
-                                    }
+                                        },
+                                    )
                                 }
-                            },
-                        ) { innerPadding ->
-                            Row(
-                                modifier =
-                                    Modifier
-                                        .fillMaxSize()
-                                        // 两套皮肤各用一套采样源：coUI 底栏采本层像素，HyperOS 玻璃底栏采样层互斥挂载，避免双份全屏采样
-                                        .then(
-                                            when {
-                                                couiBackdrop != null -> Modifier.couiBackdrop(couiBackdrop)
-                                                backdrop != null -> Modifier.layerBackdrop(backdrop)
-                                                else -> Modifier
-                                            },
-                                        ),
-                            ) {
+                            } else {
                                 Box(
                                     modifier =
                                         Modifier
-                                            .weight(1f)
-                                            .fillMaxHeight(),
+                                            .fillMaxWidth()
+                                            .padding(
+                                                bottom =
+                                                    if (navBarBottomPadding != 0.dp) {
+                                                        8.dp + navBarBottomPadding
+                                                    } else {
+                                                        20.dp
+                                                    },
+                                            ),
+                                    contentAlignment = Alignment.BottomCenter,
                                 ) {
-                                    HorizontalPager(
-                                        state = pagerState,
-                                        beyondViewportPageCount = 2,
-                                        modifier = Modifier.fillMaxSize(),
-                                    ) { page ->
-                                        val pagePadding =
-                                            PaddingValues(
-                                                top = innerPadding.calculateTopPadding(),
-                                                bottom = innerPadding.calculateBottomPadding(),
-                                            )
-                                        when (page) {
-                                            MainTabs.HOME ->
-                                                if (uiSkin == UiSkin.COLOROS) {
-                                                    CouiHomeScreen(
-                                                        manager = manager,
-                                                        contentPadding = pagePadding,
-                                                        actions = homeActions,
-                                                        incomingTaskCount = incomingTaskCount,
-                                                        onOpenIncoming = { dismissedIncomingSessionId = null },
-                                                    )
+                                    if (uiSkin == UiSkin.COLOROS) {
+                                        CouiSkinNavigationBar(
+                                            items = couiNavItems,
+                                            pagerState = pagerState,
+                                            onSelect = selectTab,
+                                        )
+                                    } else {
+                                        IosLiquidGlassNavigationBar(
+                                            items = navigationItems,
+                                            selectedIndex = pagerState.currentPage,
+                                            onItemClick = selectTab,
+                                            backdrop = backdrop,
+                                            badge = { index ->
+                                                if (index == MainTabs.HOME && incomingTaskCount > 0) {
+                                                    { Badge { Text(incomingTaskCount.toString()) } }
                                                 } else {
-                                                    HomeScreen(
-                                                        manager = manager,
-                                                        contentPadding = pagePadding,
-                                                        actions = homeActions,
-                                                    )
+                                                    null
                                                 }
-                                            MainTabs.HISTORY ->
-                                                if (uiSkin == UiSkin.COLOROS) {
-                                                    CouiHistoryScreen(
-                                                        manager = manager,
-                                                        contentPadding = pagePadding,
-                                                        onOpenHome = { selectTab(MainTabs.HOME) },
-                                                        incomingTaskCount = incomingTaskCount,
-                                                        onOpenIncoming = {
-                                                            dismissedIncomingSessionId = null
-                                                            selectTab(MainTabs.HOME)
-                                                        },
-                                                        isActive = pagerState.settledPage == MainTabs.HISTORY,
-                                                    )
-                                                } else {
-                                                    HistoryScreen(
-                                                        manager = manager,
-                                                        contentPadding = pagePadding,
-                                                        onOpenHome = { selectTab(MainTabs.HOME) },
-                                                        isActive = pagerState.settledPage == MainTabs.HISTORY,
-                                                    )
-                                                }
-                                            MainTabs.SETTINGS ->
-                                                if (uiSkin == UiSkin.COLOROS) {
-                                                    CouiSettingsScreen(
-                                                        manager = manager,
-                                                        contentPadding = pagePadding,
-                                                        onOpenRenameDialog = { showRenameDialog = true },
-                                                        onOpenPortDialog = { showPortDialog = true },
-                                                        onPickDirectory = { directoryPickerLauncher.launch(null) },
-                                                        onNavigateToUpdate = { backStack.add(AppRoute.Update) },
-                                                        incomingTaskCount = incomingTaskCount,
-                                                        onOpenHome = {
-                                                            dismissedIncomingSessionId = null
-                                                            selectTab(MainTabs.HOME)
-                                                        },
-                                                    )
-                                                } else {
-                                                    SettingsScreen(
-                                                        manager = manager,
-                                                        contentPadding = pagePadding,
-                                                        onOpenRenameDialog = { showRenameDialog = true },
-                                                        onOpenPortDialog = { showPortDialog = true },
-                                                        onPickDirectory = { directoryPickerLauncher.launch(null) },
-                                                        onNavigateToUpdate = { backStack.add(AppRoute.Update) },
-                                                    )
-                                                }
-                                        }
+                                            },
+                                        )
                                     }
                                 }
                             }
                         }
                     }
-                    mainEntry()
+                    val pages: @Composable (PaddingValues) -> Unit = { innerPadding ->
+                        HorizontalPager(
+                            state = pagerState,
+                            beyondViewportPageCount = 2,
+                            modifier = Modifier.fillMaxSize().then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier),
+                        ) { page ->
+                            val pagePadding =
+                                PaddingValues(
+                                    top = innerPadding.calculateTopPadding(),
+                                    bottom = innerPadding.calculateBottomPadding(),
+                                )
+                            when (page) {
+                                MainTabs.HOME ->
+                                    if (uiSkin == UiSkin.COLOROS) {
+                                        CouiHomeScreen(
+                                            manager = manager,
+                                            contentPadding = pagePadding,
+                                            actions = homeActions,
+                                            incomingTaskCount = incomingTaskCount,
+                                            onOpenIncoming = { dismissedIncomingSessionId = null },
+                                        )
+                                    } else {
+                                        HomeScreen(
+                                            manager = manager,
+                                            contentPadding = pagePadding,
+                                            actions = homeActions,
+                                        )
+                                    }
+                                MainTabs.HISTORY ->
+                                    if (uiSkin == UiSkin.COLOROS) {
+                                        CouiHistoryScreen(
+                                            manager = manager,
+                                            contentPadding = pagePadding,
+                                            onOpenHome = { selectTab(MainTabs.HOME) },
+                                            incomingTaskCount = incomingTaskCount,
+                                            onOpenIncoming = {
+                                                dismissedIncomingSessionId = null
+                                                selectTab(MainTabs.HOME)
+                                            },
+                                            isActive = pagerState.settledPage == MainTabs.HISTORY,
+                                        )
+                                    } else {
+                                        HistoryScreen(
+                                            manager = manager,
+                                            contentPadding = pagePadding,
+                                            onOpenHome = { selectTab(MainTabs.HOME) },
+                                            isActive = pagerState.settledPage == MainTabs.HISTORY,
+                                        )
+                                    }
+                                MainTabs.SETTINGS ->
+                                    if (uiSkin == UiSkin.COLOROS) {
+                                        CouiSettingsScreen(
+                                            manager = manager,
+                                            contentPadding = pagePadding,
+                                            onOpenRenameDialog = { showRenameDialog = true },
+                                            onOpenPortDialog = { showPortDialog = true },
+                                            onPickDirectory = { directoryPickerLauncher.launch(null) },
+                                            onNavigateToUpdate = { backStack.add(AppRoute.Update) },
+                                            incomingTaskCount = incomingTaskCount,
+                                            onOpenHome = {
+                                                dismissedIncomingSessionId = null
+                                                selectTab(MainTabs.HOME)
+                                            },
+                                        )
+                                    } else {
+                                        SettingsScreen(
+                                            manager = manager,
+                                            contentPadding = pagePadding,
+                                            onOpenRenameDialog = { showRenameDialog = true },
+                                            onOpenPortDialog = { showPortDialog = true },
+                                            onPickDirectory = { directoryPickerLauncher.launch(null) },
+                                            onNavigateToUpdate = { backStack.add(AppRoute.Update) },
+                                        )
+                                    }
+                            }
+                        }
+                    }
+                    if (uiSkin == UiSkin.COLOROS) {
+                        // 库在底栏槽位提供独立的正文采样源，不重复录制全屏或采到栏位自身。
+                        CouiScaffold(bottomBar = bottomBar, content = pages)
+                    } else {
+                        Scaffold(bottomBar = bottomBar, content = pages)
+                    }
                 }
 
                 // 独立软件更新页（通过 miuix-nav 连续深度推进展示，支持左滑边缘返回手势）
