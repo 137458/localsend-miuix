@@ -39,18 +39,20 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.itos.coui.effect.couiButtonFeedback
+import com.itos.coui.icon.Icon
 import com.itos.coui.shape.CouiCapsuleShape
 import com.itos.coui.shape.CouiShape
 import com.itos.coui.text.CouiTextKind
 import com.itos.coui.text.rememberCouiTextStyle
 import com.itos.coui.theme.CouiTheme
+import com.itos.coui.theme.LocalCouiTextStyle
 import com.itos.coui.topappbar.CouiTopAppBarScrollBehavior
 import com.itos.coui.topappbar.LargeTopAppBar
+import com.itos.coui.topappbar.TopAppBarActionVisibility
 import com.itos.coui.topappbar.TopAppBarButton
 import com.itos.coui.topappbar.TopAppBarButtonGroup
 import org.localsend.miuix.R
 import org.localsend.miuix.ui.component.AppIcons
-import top.yukonga.miuix.kmp.basic.Icon
 import kotlin.math.roundToInt
 
 private const val COUI_TOP_BAR_BUTTON_MIN_SDK = 34
@@ -142,22 +144,19 @@ internal fun CouiScreenLargeTopAppBar(
         title = {
             BasicText(
                 text = title,
-                style = expandedTitleStyle,
+                style = LocalCouiTextStyle.current,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         },
         navigationIcon = navigationIcon,
-        actions = actions,
+        actions = { CouiTopBarActionGroup(content = actions) },
         expandedTitleStyle = expandedTitleStyle,
+        useCouiBlur = true,
         scrollBehavior = scrollBehavior,
     )
 }
 
-/**
- * 顶栏多个动作的胶囊分组：Android 14 及以上使用库原厂 [TopAppBarButtonGroup] 呈现连续玻璃胶囊底座，
- * 低版本退回紧凑间距行。须置于 `TopAppBar` / `LargeTopAppBar` 栏内使用。
- */
 @Composable
 internal fun CouiTopBarActionGroup(
     modifier: Modifier = Modifier,
@@ -198,16 +197,21 @@ internal fun CouiTopBarIconAction(
     enabled: Boolean = true,
     badgeCount: Int? = null,
 ) {
-    if (Build.VERSION.SDK_INT >= COUI_TOP_BAR_BUTTON_MIN_SDK) {
-        CouiLibraryTopBarIconAction(
-            icon = icon,
-            contentDescription = contentDescription,
-            onClick = onClick,
+    val renderer = rememberCouiFloatingRendererOrNull()
+    if (Build.VERSION.SDK_INT >= COUI_TOP_BAR_BUTTON_MIN_SDK && renderer != null) {
+        TopAppBarButton(
             modifier = modifier,
-            tint = tint,
+            onClick = couiClick(onClick),
             enabled = enabled,
-            badgeCount = badgeCount,
-        )
+            renderer = renderer,
+        ) {
+            CouiBadgedIcon(
+                icon = icon,
+                contentDescription = contentDescription,
+                tint = tint ?: CouiTheme.colorScheme.onSurface,
+                badgeCount = badgeCount,
+            )
+        }
     } else {
         CouiIconAction(
             icon = icon,
@@ -217,31 +221,6 @@ internal fun CouiTopBarIconAction(
             modifier = modifier,
             badgeCount = badgeCount,
             enabled = enabled,
-        )
-    }
-}
-
-@RequiresApi(COUI_TOP_BAR_BUTTON_MIN_SDK)
-@Composable
-private fun CouiLibraryTopBarIconAction(
-    icon: ImageVector,
-    contentDescription: String?,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    tint: Color? = null,
-    enabled: Boolean = true,
-    badgeCount: Int? = null,
-) {
-    TopAppBarButton(
-        modifier = modifier,
-        onClick = couiClick(onClick),
-        enabled = enabled,
-    ) {
-        CouiBadgedIcon(
-            icon = icon,
-            contentDescription = contentDescription,
-            tint = tint ?: CouiTheme.colorScheme.onSurface,
-            badgeCount = badgeCount,
         )
     }
 }
@@ -257,15 +236,16 @@ internal fun CouiIncomingBadgeAction(
     incomingTaskCount: Int,
     onClick: () -> Unit,
 ) {
-    if (incomingTaskCount <= 0) return
-    CouiTopBarIconAction(
-        icon = AppIcons.Receive,
-        // 计数语义只挂在这一处：角标自身不参与朗读，避免与数字重复
-        contentDescription = stringResource(R.string.action_incoming_open_hint, incomingTaskCount),
-        tint = CouiTheme.colorScheme.accentOnSurface,
-        onClick = onClick,
-        badgeCount = incomingTaskCount,
-    )
+    TopAppBarActionVisibility(visible = incomingTaskCount > 0) {
+        CouiTopBarIconAction(
+            icon = AppIcons.Receive,
+            contentDescription = stringResource(R.string.action_incoming_open_hint, incomingTaskCount),
+            tint = CouiTheme.colorScheme.accentOnSurface,
+            onClick = onClick,
+            enabled = incomingTaskCount > 0,
+            badgeCount = incomingTaskCount,
+        )
+    }
 }
 
 /**

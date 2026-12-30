@@ -110,6 +110,15 @@ internal fun remainingTimeLabel(session: TransferSession): String =
     }
 
 @Composable
+internal fun fileIntegrityNote(file: FileItem): String? =
+    when {
+        file.status == TransferStatus.Failed && !file.error.isNullOrBlank() -> file.error
+        file.status == TransferStatus.Completed && file.integrity == IntegrityStatus.Unverified -> stringResource(R.string.integrity_unverified)
+        file.status == TransferStatus.Completed && file.integrity == IntegrityStatus.Unconfirmed -> stringResource(R.string.integrity_commit_unconfirmed)
+        else -> null
+    }
+
+@Composable
 internal fun FileDetailItem(
     file: FileItem,
     onClick: () -> Unit,
@@ -170,13 +179,7 @@ internal fun FileDetailItem(
                 )
             }
             // 失败原因/完整性降级直接呈现在具体文件行上，避免只看到“部分文件失败”却无法定位
-            val integrityNote =
-                when {
-                    file.status == TransferStatus.Failed && !file.error.isNullOrBlank() -> file.error
-                    file.status == TransferStatus.Completed && file.integrity == IntegrityStatus.Unverified -> stringResource(R.string.integrity_unverified)
-                    file.status == TransferStatus.Completed && file.integrity == IntegrityStatus.Unconfirmed -> stringResource(R.string.integrity_commit_unconfirmed)
-                    else -> null
-                }
+            val integrityNote = fileIntegrityNote(file)
             if (integrityNote != null) {
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(

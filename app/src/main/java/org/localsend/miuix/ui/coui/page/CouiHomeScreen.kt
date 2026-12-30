@@ -7,20 +7,19 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -41,26 +40,28 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.itos.coui.effect.couiButtonFeedback
+import com.itos.coui.button.Button
+import com.itos.coui.button.CouiButtonStyle
+import com.itos.coui.icon.Icon
 import com.itos.coui.layout.CouiPageDefaults
 import com.itos.coui.layout.Divider
+import com.itos.coui.layout.Group
 import com.itos.coui.layout.Item
 import com.itos.coui.layout.Scaffold
 import com.itos.coui.progressbar.LoadingIndicator
 import com.itos.coui.scroll.rememberCouiOverscrollEffect
-import com.itos.coui.shape.CouiCapsuleShape
 import com.itos.coui.shape.CouiShape
 import com.itos.coui.text.CouiTextKind
 import com.itos.coui.text.Text
@@ -73,23 +74,20 @@ import org.localsend.miuix.model.FileItem
 import org.localsend.miuix.model.TransferSession
 import org.localsend.miuix.model.countCategories
 import org.localsend.miuix.ui.component.AppIcons
-import org.localsend.miuix.ui.component.FileThumbnail
-import org.localsend.miuix.ui.component.InlineTransferProgress
 import org.localsend.miuix.ui.coui.component.CouiIconAction
 import org.localsend.miuix.ui.coui.component.CouiIncomingBadgeAction
+import org.localsend.miuix.ui.coui.component.CouiInlineTransferProgress
 import org.localsend.miuix.ui.coui.component.CouiRowSummary
 import org.localsend.miuix.ui.coui.component.CouiRowTitle
 import org.localsend.miuix.ui.coui.component.CouiScreenLargeTopAppBar
-import org.localsend.miuix.ui.coui.component.CouiTopBarActionGroup
 import org.localsend.miuix.ui.coui.component.CouiTopBarIconAction
+import org.localsend.miuix.ui.coui.component.FileThumbnail
 import org.localsend.miuix.ui.coui.component.couiClick
-import org.localsend.miuix.ui.coui.component.couiMinTouchTarget
 import org.localsend.miuix.ui.coui.component.couiSpotlight
 import org.localsend.miuix.ui.coui.dialog.CouiFilePreviewDialog
 import org.localsend.miuix.ui.coui.theme.couiDangerColor
 import org.localsend.miuix.ui.coui.theme.couiSuccessColor
 import org.localsend.miuix.ui.screen.HomeActions
-import top.yukonga.miuix.kmp.basic.Icon
 
 // 首页列表前两项结构固定：0 是本机状态分区，1 是接收分区标题（无接收任务时该分区整体不渲染）。
 // 顶栏接收中胶囊据此定位，避免此前写死索引 1 而在列表结构变化后滚错位置。
@@ -103,7 +101,7 @@ private const val INCOMING_PULSE_STEP_MS = 150
 /**
  * 首页（ColorOS 皮肤）：本机状态、正在接收的传输、待发送队列、快速选择与附近设备。
  *
- * 页面骨架走库 `layout.Scaffold` + `topappbar.LargeTopAppBar`：横向安全区由外层宿主的 Miuix Scaffold
+ * 页面骨架走库 `layout.Scaffold` + `topappbar.LargeTopAppBar`：横向安全区由外层主页面 Scaffold
  * 与列表内容留白承担，内层显式关闭重复系统栏消费并保留顶栏高度经 `state.contentPadding` 注入；大标题
  * 随列表滚动收成紧凑标题，折叠位移与栏高经 `state.contentPadding` 注入列表内侧，滚动内容从栏下
  * 穿过时由库的渐变遮罩与渐进模糊收边；行、分隔线与行内按压/点击反馈走库 `layout.Item`、
@@ -240,39 +238,37 @@ fun CouiHomeScreen(
                 .background(CouiTheme.colorScheme.background)
                 // 折叠连接只挂到滚动内容的祖先一次；LazyColumn 上不再叠 nestedScroll。
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
-        // 外层 Miuix Scaffold 已包一层主导航窗口容器；此处显式清零外围 insets，避免嵌套重复消费，
+        // 外层主页面 Scaffold 已承载窗口安全区；此处显式清零外围 insets，避免嵌套重复消费，
         // 顶部状态栏由 LargeTopAppBar 的默认 insets 单独处理并经 collapsedPadding 注入列表。
         windowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             CouiScreenLargeTopAppBar(
                 title = stringResource(R.string.app_name),
                 actions = {
-                    CouiTopBarActionGroup {
-                        CouiIncomingBadgeAction(
-                            incomingTaskCount = incomingTaskCount,
-                            onClick = {
-                                // 被 dismiss 的接收弹窗仍需能被重新打开，滚动与高亮由上面的 LaunchedEffect 负责
-                                onOpenIncoming()
-                                incomingPulseRequest++
-                            },
-                        )
-                        CouiTopBarIconAction(
-                            icon = AppIcons.Edit,
-                            contentDescription = stringResource(R.string.action_input_ip),
-                            tint = if (isRefreshing) CouiTheme.colorScheme.onSurfaceVariant else null,
-                            onClick = actions.onManualIp,
-                        )
-                        CouiTopBarIconAction(
-                            icon = AppIcons.Refresh,
-                            contentDescription = stringResource(R.string.action_refresh),
-                            tint = if (isRefreshing) CouiTheme.colorScheme.onSurfaceVariant else null,
-                            onClick = {
-                                maybeOnRefresh()
-                                manager.refreshDevices()
-                                Toast.makeText(context, context.getString(R.string.toast_multicast_sent), Toast.LENGTH_SHORT).show()
-                            },
-                        )
-                    }
+                    CouiIncomingBadgeAction(
+                        incomingTaskCount = incomingTaskCount,
+                        onClick = {
+                            // 被 dismiss 的接收弹窗仍需能被重新打开，滚动与高亮由上面的 LaunchedEffect 负责
+                            onOpenIncoming()
+                            incomingPulseRequest++
+                        },
+                    )
+                    CouiTopBarIconAction(
+                        icon = AppIcons.Edit,
+                        contentDescription = stringResource(R.string.action_input_ip),
+                        tint = if (isRefreshing) CouiTheme.colorScheme.onSurfaceVariant else null,
+                        onClick = actions.onManualIp,
+                    )
+                    CouiTopBarIconAction(
+                        icon = AppIcons.Refresh,
+                        contentDescription = stringResource(R.string.action_refresh),
+                        tint = if (isRefreshing) CouiTheme.colorScheme.onSurfaceVariant else null,
+                        onClick = {
+                            maybeOnRefresh()
+                            manager.refreshDevices()
+                            Toast.makeText(context, context.getString(R.string.toast_multicast_sent), Toast.LENGTH_SHORT).show()
+                        },
+                    )
                 },
                 scrollBehavior = scrollBehavior,
             )
@@ -293,16 +289,13 @@ fun CouiHomeScreen(
             // 栏底过渡由库 TopAppBarSurface 的渐变遮罩与渐进模糊负责。
             contentPadding =
                 PaddingValues(
-                    start = CouiPageDefaults.horizontalMargin,
-                    end = CouiPageDefaults.horizontalMargin,
                     top = collapsedPadding.calculateTopPadding() + 4.dp,
                     bottom = contentPadding.calculateBottomPadding() + 28.dp,
                 ),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             // 1. 本机状态：可被发现的地址 + 接收策略
             item {
-                CouiHomeSection(title = stringResource(R.string.receive_section_local_device)) {
+                Group(title = stringResource(R.string.receive_section_local_device)) {
                     CouiHomeRow(
                         icon = AppIcons.localDeviceIcon(),
                         title = settings.alias,
@@ -331,13 +324,18 @@ fun CouiHomeScreen(
                     CouiSectionTitle(text = stringResource(R.string.receive_section_incoming_count, incomingSessions.size))
                 }
                 items(incomingSessions, key = { "in_" + it.sessionId }) { session ->
-                    CouiHomeSection(highlightAlpha = incomingPulseAlpha.value) {
+                    val colors = CouiPageDefaults.themeColors()
+                    val card =
+                        CouiTheme.colorScheme.accent
+                            .copy(alpha = incomingPulseAlpha.value)
+                            .compositeOver(colors.card)
+                    Group(colors = colors.copy(card = card)) {
                         CouiHomeRow(
                             icon = AppIcons.getDeviceIcon(session.device.deviceType),
                             title = session.device.alias,
                             summary = session.device.displaySummary,
                         )
-                        InlineTransferProgress(
+                        CouiInlineTransferProgress(
                             session = session,
                             onCancel = { manager.cancelTransfer(session.sessionId) },
                             onAccept = { manager.acceptAllIncomingTransfer(session.sessionId) },
@@ -350,38 +348,31 @@ fun CouiHomeScreen(
             // 3. 待发送队列：头部三按钮 + 文件行，超过三条折叠
             if (selectedFiles.isNotEmpty()) {
                 item {
-                    CouiHomeSection(title = stringResource(R.string.send_section_selected_files)) {
+                    Group(title = stringResource(R.string.send_section_selected_files)) {
                         Column(
                             modifier =
                                 Modifier
                                     .padding(CouiPageDefaults.rowPadding)
                                     .animateContentSize(),
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    val summaryHeader =
-                                        stringResource(
-                                            R.string.send_selected_summary_header,
-                                            selectedFiles.size,
-                                            FileItem.formatFileSize(totalSelectedSize),
-                                        )
-                                    Text(
-                                        text = if (categoryBreakdown.isEmpty()) summaryHeader else summaryHeader + " · " + categoryBreakdown.joinToString(" · "),
-                                        kind = CouiTextKind.ItemTitle,
-                                        color = CouiTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    CouiPillButton(text = stringResource(R.string.btn_preview)) { previewingIndex = 0 }
-                                    CouiPillButton(text = stringResource(R.string.btn_add), onClick = actions.onOpenAddSheet)
-                                    CouiPillButton(text = stringResource(R.string.btn_clear)) { manager.clearFiles() }
-                                }
+                            val summaryHeader =
+                                stringResource(
+                                    R.string.send_selected_summary_header,
+                                    selectedFiles.size,
+                                    FileItem.formatFileSize(totalSelectedSize),
+                                )
+                            Text(
+                                text = if (categoryBreakdown.isEmpty()) summaryHeader else summaryHeader + " · " + categoryBreakdown.joinToString(" · "),
+                                kind = CouiTextKind.ItemTitle,
+                                color = CouiTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                CouiPillButton(text = stringResource(R.string.btn_preview)) { previewingIndex = 0 }
+                                CouiPillButton(text = stringResource(R.string.btn_add), onClick = actions.onOpenAddSheet)
+                                CouiPillButton(text = stringResource(R.string.btn_clear)) { manager.clearFiles() }
                             }
 
                             Spacer(modifier = Modifier.height(10.dp))
@@ -405,23 +396,10 @@ fun CouiHomeScreen(
 
                             if (selectedFiles.size > 3) {
                                 Spacer(modifier = Modifier.height(4.dp))
-                                val expandSource = remember { MutableInteractionSource() }
-                                Row(
-                                    modifier =
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .defaultMinSize(minHeight = 48.dp)
-                                            .clip(CouiShape(12.dp))
-                                            .couiSpotlight()
-                                            .couiButtonFeedback(CouiTheme.isDark, expandSource)
-                                            .clickable(
-                                                expandSource,
-                                                null,
-                                                role = Role.Button,
-                                                onClick = couiClick { isFileListExpanded = !isFileListExpanded },
-                                            ).padding(vertical = 8.dp),
-                                    horizontalArrangement = Arrangement.Center,
-                                    verticalAlignment = Alignment.CenterVertically,
+                                Button(
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                    style = CouiButtonStyle.Transparent,
+                                    onClick = couiClick { isFileListExpanded = !isFileListExpanded },
                                 ) {
                                     val expandTint =
                                         if (isFileListExpanded) CouiTheme.colorScheme.onSurfaceVariant else CouiTheme.colorScheme.accentOnSurface
@@ -451,7 +429,7 @@ fun CouiHomeScreen(
 
             // 4. 快速选择内容：两行三列
             item {
-                CouiHomeSection(title = stringResource(R.string.send_section_quick_pick)) {
+                Group(title = stringResource(R.string.send_section_quick_pick)) {
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(CouiPageDefaults.rowPadding),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -502,7 +480,7 @@ fun CouiHomeScreen(
 
             // 5. Web Share 入口
             item {
-                CouiHomeSection {
+                Group {
                     CouiHomeRow(
                         icon = AppIcons.Web,
                         title =
@@ -521,7 +499,7 @@ fun CouiHomeScreen(
             if (targetResendDevice != null) {
                 val resendDev = targetResendDevice!!
                 item {
-                    CouiHomeSection(title = stringResource(R.string.history_action_resend)) {
+                    Group(title = stringResource(R.string.history_action_resend)) {
                         CouiHomeRow(
                             icon = AppIcons.getDeviceIcon(resendDev.deviceType),
                             title = resendDev.alias,
@@ -549,7 +527,7 @@ fun CouiHomeScreen(
                     CouiSectionTitle(text = stringResource(R.string.send_favorites_title))
                 }
                 items(favoriteDeviceList, key = { "fav_" + it.identityKey }) { device ->
-                    CouiHomeSection {
+                    Group {
                         CouiDeviceCardContent(
                             device = device,
                             isFavorite = true,
@@ -570,7 +548,7 @@ fun CouiHomeScreen(
 
             if (isScanning) {
                 item {
-                    CouiHomeSection {
+                    Group {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -589,7 +567,7 @@ fun CouiHomeScreen(
 
             if (nonFavoriteNearbyDevices.isEmpty() && nonNearbySessions.isEmpty() && !isScanning) {
                 item {
-                    CouiHomeSection {
+                    Group {
                         CouiEmptyState(
                             icon = AppIcons.SearchDevice,
                             title = stringResource(R.string.send_searching_devices_title),
@@ -598,7 +576,7 @@ fun CouiHomeScreen(
                 }
             } else {
                 items(nonFavoriteNearbyDevices, key = { it.identityKey }) { device ->
-                    CouiHomeSection {
+                    Group {
                         CouiDeviceCardContent(
                             device = device,
                             isFavorite = false,
@@ -612,13 +590,13 @@ fun CouiHomeScreen(
                 // 手动输入 IP 起的目标不在扫描列表里，同样在本卡内展示进度
                 if (nonNearbySessions.isNotEmpty()) {
                     items(nonNearbySessions, key = { "manual_" + it.sessionId }) { session ->
-                        CouiHomeSection {
+                        Group {
                             CouiHomeRow(
                                 icon = AppIcons.getDeviceIcon(session.device.deviceType),
                                 title = session.device.alias,
                                 summary = session.device.displaySummary,
                             )
-                            InlineTransferProgress(
+                            CouiInlineTransferProgress(
                                 session = session,
                                 onCancel = { manager.cancelTransfer(session.sessionId) },
                                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
@@ -639,7 +617,7 @@ fun CouiHomeScreen(
     )
 }
 
-/** 分组标题：卡片外的一行小字，与屏幕左缘 32dp 缩进对齐（16dp 列表边距 + 16dp 行内边距）。 */
+/** 会话和设备逐项惰性加载，独立标题与 Group 的标题对齐。 */
 @Composable
 private fun CouiSectionTitle(text: String) {
     Text(
@@ -649,45 +627,9 @@ private fun CouiSectionTitle(text: String) {
         textAlign = TextAlign.Start,
         modifier =
             Modifier
-                .padding(start = CouiPageDefaults.rowPadding, end = CouiPageDefaults.rowPadding, top = 6.dp, bottom = 2.dp)
+                .padding(start = 32.dp, end = 32.dp, top = CouiPageDefaults.groupSpacing)
                 .semantics { heading() },
     )
-}
-
-/**
- * 分组容器：可选标题 + 卡片表面。
- *
- * 外边距由外层 LazyColumn 的 `CouiPageDefaults.horizontalMargin`（16dp）统一承担；
- * 卡片形状统一对齐 `CouiPageDefaults.shape`（24dp, 3f 连续曲率）；卡内分隔线统一用库 `layout.Divider`。
- * [highlightAlpha] 只在顶栏胶囊点击后的脉冲期间非 0，用 accent 底色临时提亮该卡片。
- */
-@Composable
-private fun CouiHomeSection(
-    title: String? = null,
-    highlightAlpha: Float = 0f,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        if (title != null) {
-            CouiSectionTitle(text = title)
-        }
-        Column(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .clip(CouiPageDefaults.shape)
-                    .background(CouiTheme.colorScheme.card)
-                    .then(
-                        // 静止时不叠透明层，只有脉冲期间才多画一层 accent 底色
-                        if (highlightAlpha > 0f) {
-                            Modifier.background(CouiTheme.colorScheme.accent.copy(alpha = highlightAlpha))
-                        } else {
-                            Modifier
-                        },
-                    ),
-            content = content,
-        )
-    }
 }
 
 /**
@@ -751,66 +693,39 @@ private fun CouiLocalStatusRow(
     val receiving = receivingCount > 0
     val dotColor = if (receiving) CouiTheme.colorScheme.accentOnSurface else couiSuccessColor()
     val textColor = if (receiving) CouiTheme.colorScheme.accentOnSurface else CouiTheme.colorScheme.onSurfaceVariant
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    Item(
+        iconSize = 8.dp,
+        icon = { Box(modifier = Modifier.size(8.dp).background(dotColor, CircleShape)) },
+        trailing = {
+            Text(
+                modifier = Modifier.padding(start = 8.dp),
+                text = if (quickSave) stringResource(R.string.home_receive_mode_auto) else stringResource(R.string.home_receive_mode_confirm),
+                kind = CouiTextKind.ItemSummary,
+                color = CouiTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
     ) {
-        Box(
-            modifier =
-                Modifier
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(dotColor),
-        )
-        Spacer(modifier = Modifier.width(8.dp))
         Text(
             text = if (receiving) stringResource(R.string.home_status_receiving, receivingCount) else stringResource(R.string.home_status_ready),
             kind = CouiTextKind.ItemSummary,
             color = textColor,
         )
-        Spacer(modifier = Modifier.weight(1f))
-        Text(
-            text = if (quickSave) stringResource(R.string.home_receive_mode_auto) else stringResource(R.string.home_receive_mode_confirm),
-            kind = CouiTextKind.ItemSummary,
-            color = CouiTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 
-/** 内容胶囊按钮保留 34 dp 视觉高度和独立的最小触控区域。 */
 @Composable
-private fun CouiPillButton(
+private fun RowScope.CouiPillButton(
     text: String,
     onClick: () -> Unit,
 ) {
-    val source = remember { MutableInteractionSource() }
-    Box(
-        modifier =
-            Modifier
-                .clickable(source, null, enabled = true, role = Role.Button, onClick = couiClick(onClick))
-                .couiMinTouchTarget(),
-        contentAlignment = Alignment.Center,
+    Button(
+        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+        onClick = couiClick(onClick),
     ) {
-        Box(
-            modifier =
-                Modifier
-                    .clip(CouiCapsuleShape)
-                    .couiSpotlight(compact = true)
-                    .background(CouiTheme.colorScheme.container)
-                    .couiButtonFeedback(CouiTheme.isDark, source)
-                    .defaultMinSize(minWidth = 56.dp, minHeight = 34.dp)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = text,
-                kind = CouiTextKind.ItemSummary,
-                color = CouiTheme.colorScheme.accentOnSurface,
-                maxLines = 1,
-            )
-        }
+        Text(text = text, kind = CouiTextKind.Button, color = CouiTheme.colorScheme.accentOnSurface)
     }
 }
 
@@ -822,33 +737,32 @@ private fun CouiQuickAction(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val source = remember { MutableInteractionSource() }
-    Column(
+    Item(
         modifier =
             modifier
                 .clip(CouiShape(16.dp))
                 .couiSpotlight()
                 .background(CouiTheme.colorScheme.container)
-                .couiButtonFeedback(CouiTheme.isDark, source)
-                .clickable(source, null, enabled = true, role = Role.Button, onClick = couiClick(onClick))
-                .defaultMinSize(minHeight = 66.dp)
-                .padding(vertical = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+                .defaultMinSize(minHeight = 66.dp),
+        contentPadding = PaddingValues(vertical = 10.dp),
+        onClick = couiClick(onClick),
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = title,
-            tint = CouiTheme.colorScheme.accentOnSurface,
-            modifier = Modifier.size(22.dp),
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = title,
-            kind = CouiTextKind.ItemSummary,
-            color = CouiTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = CouiTheme.colorScheme.accentOnSurface,
+                modifier = Modifier.size(22.dp),
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = title,
+                kind = CouiTextKind.ItemSummary,
+                color = CouiTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -859,21 +773,13 @@ private fun CouiSelectedFileRow(
     onOpenPreview: () -> Unit,
     onRemove: () -> Unit,
 ) {
-    val source = remember { MutableInteractionSource() }
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .clip(CouiShape(12.dp))
-                .couiSpotlight()
-                .couiButtonFeedback(CouiTheme.isDark, source)
-                .clickable(source, null, enabled = true, role = Role.Button, onClick = couiClick(onOpenPreview))
-                .padding(horizontal = 4.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        FileThumbnail(file = file, size = 44.dp)
-        Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
+    Item(
+        modifier = Modifier.clip(CouiShape(12.dp)).couiSpotlight(),
+        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+        icon = { FileThumbnail(file = file, size = 44.dp) },
+        iconSize = 44.dp,
+        onClick = couiClick(onOpenPreview),
+        title = {
             Text(
                 text = if (file.isTextMessage) stringResource(R.string.send_type_text_message) else file.name,
                 kind = CouiTextKind.ItemTitle,
@@ -881,7 +787,8 @@ private fun CouiSelectedFileRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(modifier = Modifier.height(2.dp))
+        },
+        summary = {
             Text(
                 text =
                     if (file.isTextMessage) {
@@ -894,14 +801,16 @@ private fun CouiSelectedFileRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-        }
-        CouiIconAction(
-            icon = AppIcons.Delete,
-            contentDescription = stringResource(R.string.btn_delete),
-            tint = couiDangerColor(),
-            onClick = onRemove,
-        )
-    }
+        },
+        trailing = {
+            CouiIconAction(
+                icon = AppIcons.Delete,
+                contentDescription = stringResource(R.string.btn_delete),
+                tint = couiDangerColor(),
+                onClick = onRemove,
+            )
+        },
+    )
 }
 
 /** 设备卡内容：别名与摘要行 + 收藏按钮 + 该设备当前会话的内嵌进度。 */
@@ -940,7 +849,7 @@ private fun CouiDeviceCardContent(
     )
     for (session in deviceSessions) {
         key(session.sessionId) {
-            InlineTransferProgress(
+            CouiInlineTransferProgress(
                 session = session,
                 onCancel = { onCancelTransfer(session.sessionId) },
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),

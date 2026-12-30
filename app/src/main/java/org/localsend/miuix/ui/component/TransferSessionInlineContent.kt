@@ -32,6 +32,35 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
+internal fun inlineTextStatus(session: TransferSession): String =
+    when (session.status) {
+        TransferStatus.WaitingApproval -> stringResource(R.string.session_waiting_peer_confirm)
+        TransferStatus.InProgress -> stringResource(R.string.session_syncing_text)
+        TransferStatus.Completed -> stringResource(R.string.session_text_delivered)
+        TransferStatus.Failed -> stringResource(R.string.session_send_failed, session.errorMessage ?: stringResource(R.string.session_peer_declined))
+        TransferStatus.Canceled -> stringResource(R.string.session_canceled)
+    }
+
+@Composable
+internal fun inlineFileStatus(session: TransferSession): String {
+    val currentFile = session.currentFile
+    val inProgressText =
+        when {
+            currentFile != null && session.files.size > 1 -> stringResource(R.string.session_transferring_indexed, session.currentFileIndex + 1, session.files.size, currentFile.name)
+            currentFile != null -> stringResource(R.string.session_transferring_single, currentFile.name)
+            else -> stringResource(R.string.session_preparing_transfer)
+        }
+    return fileStatusText(
+        session = session,
+        inProgressText = inProgressText,
+        // 部分文件失败时会话仍判完成，优先显示聚合说明。
+        completedText =
+            session.errorMessage?.takeIf { it.isNotBlank() }
+                ?: stringResource(R.string.session_transfer_complete_check, session.files.size, session.formattedTotalSize),
+    )
+}
+
+@Composable
 internal fun InlineTextMessageProgress(
     session: TransferSession,
     onCancel: () -> Unit,
@@ -55,14 +84,7 @@ internal fun InlineTextMessageProgress(
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-                text =
-                    when (session.status) {
-                        TransferStatus.WaitingApproval -> stringResource(R.string.session_waiting_peer_confirm)
-                        TransferStatus.InProgress -> stringResource(R.string.session_syncing_text)
-                        TransferStatus.Completed -> stringResource(R.string.session_text_delivered)
-                        TransferStatus.Failed -> stringResource(R.string.session_send_failed, session.errorMessage ?: stringResource(R.string.session_peer_declined))
-                        TransferStatus.Canceled -> stringResource(R.string.session_canceled)
-                    },
+                text = inlineTextStatus(session),
                 style = MiuixTheme.textStyles.footnote1,
                 color =
                     when (session.status) {
@@ -177,23 +199,8 @@ internal fun InlineFileTransferProgress(
                     )
             }
             Spacer(modifier = Modifier.width(6.dp))
-            val currentFile = session.currentFile
-            val inProgressText =
-                when {
-                    currentFile != null && session.files.size > 1 -> stringResource(R.string.session_transferring_indexed, session.currentFileIndex + 1, session.files.size, currentFile.name)
-                    currentFile != null -> stringResource(R.string.session_transferring_single, currentFile.name)
-                    else -> stringResource(R.string.session_preparing_transfer)
-                }
             Text(
-                text =
-                    fileStatusText(
-                        session = session,
-                        inProgressText = inProgressText,
-                        // 部分文件失败时会话仍判完成，用聚合说明替换"传输完成"，避免用户以为文件已送达
-                        completedText =
-                            session.errorMessage?.takeIf { it.isNotBlank() }
-                                ?: stringResource(R.string.session_transfer_complete_check, session.files.size, session.formattedTotalSize),
-                    ),
+                text = inlineFileStatus(session),
                 style = MiuixTheme.textStyles.footnote1,
                 color =
                     fileStatusColor(

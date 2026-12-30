@@ -5,9 +5,7 @@ package org.localsend.miuix.ui.coui.page
 import android.os.Build
 import android.widget.Toast
 import androidx.annotation.ChecksSdkIntAtLeast
-import androidx.annotation.RequiresApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +19,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -56,13 +55,19 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.itos.coui.backdrop.CouiBackdrop
 import com.itos.coui.backdrop.couiBackdrop
 import com.itos.coui.backdrop.rememberCouiBackdrop
+import com.itos.coui.button.Button
+import com.itos.coui.effect.CouiFloatingRenderer
 import com.itos.coui.effect.couiButtonFeedback
+import com.itos.coui.icon.Icon
 import com.itos.coui.layout.CouiPageDefaults
+import com.itos.coui.layout.Group
+import com.itos.coui.layout.Item
 import com.itos.coui.layout.Scaffold
 import com.itos.coui.scroll.rememberCouiOverscrollEffect
 import com.itos.coui.segmentbutton.SegmentedControl
@@ -70,6 +75,7 @@ import com.itos.coui.shape.CouiCapsuleShape
 import com.itos.coui.text.CouiTextKind
 import com.itos.coui.text.Text
 import com.itos.coui.topappbar.CouiTopAppBarDefaults
+import com.itos.coui.topappbar.TopAppBarActionVisibility
 import kotlinx.coroutines.launch
 import org.localsend.miuix.R
 import org.localsend.miuix.manager.LocalSendManager
@@ -81,27 +87,21 @@ import org.localsend.miuix.ui.component.AppIcons
 import org.localsend.miuix.ui.component.HistoryScrollResetEffect
 import org.localsend.miuix.ui.coui.component.CouiIncomingBadgeAction
 import org.localsend.miuix.ui.coui.component.CouiScreenLargeTopAppBar
-import org.localsend.miuix.ui.coui.component.CouiTopBarActionGroup
 import org.localsend.miuix.ui.coui.component.CouiTopBarIconAction
 import org.localsend.miuix.ui.coui.component.couiClick
 import org.localsend.miuix.ui.coui.component.couiMinTouchTarget
 import org.localsend.miuix.ui.coui.component.couiSelectableTab
 import org.localsend.miuix.ui.coui.component.couiSpotlight
 import org.localsend.miuix.ui.coui.component.couiValueChange
+import org.localsend.miuix.ui.coui.component.rememberCouiFloatingRendererOrNull
 import org.localsend.miuix.ui.coui.dialog.CouiAlertDialog
 import org.localsend.miuix.ui.coui.dialog.CouiHistoryDetailDialog
 import org.localsend.miuix.ui.coui.theme.couiDangerColor
 import org.localsend.miuix.ui.util.openDownloadFolder
 import org.localsend.miuix.ui.util.rememberUiTimeText
-import top.yukonga.miuix.kmp.basic.Icon
 import com.itos.coui.theme.CouiTheme as CouiKitTheme
 
-/**
- * 传输历史页（ColorOS 皮肤）：筛选、卡片、详情与删除确认的行为与 HyperOS 皮肤一致，
- * 视觉改用 coUI-Kit 的配色、形状与字阶。骨架用库 Scaffold + LargeTopAppBar（顶栏自己消费状态栏内边距），
- * 筛选在 Android 14 及以上用库 SegmentedControl；coUI-Kit 没有卡片与图标组件，
- * 卡片由 Row 自绘，图标沿用项目既有 AppIcons（tint 由本页指定）。
- */
+/** 传输历史页（ColorOS 皮肤）：筛选、卡片、详情与删除确认的行为与 HyperOS 皮肤一致。 */
 @Composable
 fun CouiHistoryScreen(
     manager: LocalSendManager,
@@ -162,9 +162,10 @@ fun CouiHistoryScreen(
         },
     )
     val density = LocalDensity.current
+    val filterRenderer = rememberCouiFloatingRendererOrNull()
     // 筛选胶囊凝光采样源：带页面底色绘制，避免滚动卡片之间透明像素在玻璃边缘产生暗框；主题切换时随底色重建
     val filterBackdrop =
-        if (shouldUseCouiSegmentedControl(Build.VERSION.SDK_INT)) {
+        if (filterRenderer != null) {
             key(scheme.background) {
                 rememberCouiBackdrop(
                     diagnosticName = "coui-history-filter",
@@ -183,7 +184,7 @@ fun CouiHistoryScreen(
             Modifier
                 .fillMaxSize()
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
-        // 外层 Miuix Scaffold 已承载窗口安全区；此处显式清零外围 insets，避免嵌套重复消费，
+        // 外层主页面 Scaffold 已承载窗口安全区；此处显式清零外围 insets，避免嵌套重复消费，
         // 顶栏状态栏与横向安全区由 LargeTopAppBar 默认 insets 及筛选栏/列表内容内边距分别处理。
         windowInsets = WindowInsets(0, 0, 0, 0),
         containerColor = scheme.background,
@@ -192,29 +193,28 @@ fun CouiHistoryScreen(
                 CouiScreenLargeTopAppBar(
                     title = stringResource(R.string.history_title),
                     actions = {
-                        CouiTopBarActionGroup {
-                            CouiIncomingBadgeAction(
-                                incomingTaskCount = incomingTaskCount,
-                                onClick = onOpenIncoming,
-                            )
-                            CouiTopBarIconAction(
-                                icon = AppIcons.Folder,
-                                contentDescription = stringResource(R.string.history_action_open_folder),
-                                onClick = {
-                                    openDownloadFolder(
-                                        context = context,
-                                        downloadTreeUri = settings.downloadTreeUri,
-                                    )
-                                },
-                            )
-                            if (history.isNotEmpty()) {
-                                CouiTopBarIconAction(
-                                    icon = AppIcons.Delete,
-                                    contentDescription = stringResource(R.string.history_dialog_clear_title),
-                                    tint = errorColor,
-                                    onClick = { showClearConfirmDialog = true },
+                        CouiIncomingBadgeAction(
+                            incomingTaskCount = incomingTaskCount,
+                            onClick = onOpenIncoming,
+                        )
+                        CouiTopBarIconAction(
+                            icon = AppIcons.Folder,
+                            contentDescription = stringResource(R.string.history_action_open_folder),
+                            onClick = {
+                                openDownloadFolder(
+                                    context = context,
+                                    downloadTreeUri = settings.downloadTreeUri,
                                 )
-                            }
+                            },
+                        )
+                        TopAppBarActionVisibility(visible = history.isNotEmpty()) {
+                            CouiTopBarIconAction(
+                                icon = AppIcons.Delete,
+                                contentDescription = stringResource(R.string.history_dialog_clear_title),
+                                tint = errorColor,
+                                enabled = history.isNotEmpty(),
+                                onClick = { showClearConfirmDialog = true },
+                            )
                         }
                     },
                     scrollBehavior = scrollBehavior,
@@ -224,6 +224,7 @@ fun CouiHistoryScreen(
                     selectedIndex = selectedFilterIndex,
                     onSelected = { selectedFilterIndex = it },
                     backdrop = filterBackdrop,
+                    renderer = filterRenderer,
                 )
             }
         },
@@ -242,12 +243,9 @@ fun CouiHistoryScreen(
             overscrollEffect = historyOverscroll,
             contentPadding =
                 PaddingValues(
-                    start = CouiPageDefaults.horizontalMargin,
-                    end = CouiPageDefaults.horizontalMargin,
                     top = collapsedPadding.calculateTopPadding() + 4.dp,
                     bottom = contentPadding.calculateBottomPadding() + 28.dp,
                 ),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (filteredHistory.isEmpty()) {
                 item(key = "empty") {
@@ -340,52 +338,20 @@ fun CouiHistoryScreen(
     )
 }
 
-/** 库分段控件的系统门槛：材质与滑动着色依赖 Android 14（API 34），库函数本身带 RequiresApi(34)。 */
-private const val COUI_SEGMENTED_CONTROL_MIN_SDK = 34
-
-@ChecksSdkIntAtLeast(api = COUI_SEGMENTED_CONTROL_MIN_SDK)
-internal fun shouldUseCouiSegmentedControl(sdkInt: Int): Boolean = sdkInt >= COUI_SEGMENTED_CONTROL_MIN_SDK
-
-/**
- * 筛选栏：Android 14 及以上使用带凝光背景采样的库 [SegmentedControl] 悬浮椭圆胶囊，
- * Android 12-13 退回同形制的单胶囊外框三段切换；外层保持透明，让滚动内容从胶囊下方穿过。
- */
+/** 分段控件仅在玻璃材质下自带跟手光，纯色模式另外接入并遮挡下方滚动的记录。 */
 @Composable
 private fun CouiHistoryFilterBar(
     labels: List<String>,
     selectedIndex: Int,
     onSelected: (Int) -> Unit,
     backdrop: CouiBackdrop?,
+    renderer: CouiFloatingRenderer?,
 ) {
-    Box(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-                .padding(horizontal = CouiPageDefaults.horizontalMargin, vertical = 8.dp),
-    ) {
-        if (shouldUseCouiSegmentedControl(Build.VERSION.SDK_INT)) {
-            CouiLibraryFilterTabs(
-                labels = labels,
-                selectedIndex = selectedIndex,
-                onSelected = onSelected,
-                backdrop = backdrop,
-            )
-        } else {
-            CouiPlainFilterTabs(labels = labels, selectedIndex = selectedIndex, onSelected = onSelected)
-        }
+    if (!isCouiSegmentedControlSupported()) {
+        CouiPlainFilterTabs(labels = labels, selectedIndex = selectedIndex, onSelected = onSelected)
+        return
     }
-}
-
-/** 库分支：仅在通过 SDK 版本检查后调用。 */
-@RequiresApi(COUI_SEGMENTED_CONTROL_MIN_SDK)
-@Composable
-private fun CouiLibraryFilterTabs(
-    labels: List<String>,
-    selectedIndex: Int,
-    onSelected: (Int) -> Unit,
-    backdrop: CouiBackdrop?,
-) {
+    val spotlight = if (backdrop == null) Modifier.clip(CouiCapsuleShape).couiSpotlight() else Modifier
     // 库只在拖动跨项时额外发送 TextHandleMove。点选与拖选统一由 onSelected 反馈一次。
     val haptics = LocalHapticFeedback.current
     val filterHaptics =
@@ -400,18 +366,30 @@ private fun CouiLibraryFilterTabs(
         }
     CompositionLocalProvider(LocalHapticFeedback provides filterHaptics) {
         SegmentedControl(
-            modifier = Modifier.fillMaxWidth(),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                    .padding(horizontal = CouiPageDefaults.horizontalMargin, vertical = 8.dp)
+                    .height(CouiPageDefaults.rowMinHeight)
+                    .then(spotlight),
             labels = labels,
             selectedIndex = selectedIndex,
             onSelected = couiValueChange(onSelected),
             backdrop = backdrop,
-            dark = CouiKitTheme.isDark,
-            small = true,
+            renderer = renderer,
+            containerColor = CouiKitTheme.colorScheme.container,
         )
     }
 }
 
-/** 平面兜底：低版本包进同一条椭圆胶囊外框，对齐 48dp 命中区、Tab 语义与键盘触发。 */
+private const val COUI_SEGMENTED_CONTROL_MIN_SDK = 34
+
+@ChecksSdkIntAtLeast(api = COUI_SEGMENTED_CONTROL_MIN_SDK)
+private fun isCouiSegmentedControlSupported(): Boolean = shouldUseCouiSegmentedControl(Build.VERSION.SDK_INT)
+
+internal fun shouldUseCouiSegmentedControl(sdkInt: Int): Boolean = sdkInt >= COUI_SEGMENTED_CONTROL_MIN_SDK
+
 @Composable
 private fun CouiPlainFilterTabs(
     labels: List<String>,
@@ -424,7 +402,6 @@ private fun CouiPlainFilterTabs(
         modifier = Modifier.fillMaxWidth(),
         contentAlignment = Alignment.Center,
     ) {
-        // 视觉外框与触控行分离：避免外框高度限制内部 couiMinTouchTarget 撑到 48dp
         Box(
             modifier =
                 Modifier
@@ -511,10 +488,7 @@ private fun CouiHistoryEmptyState(
     }
 }
 
-/**
- * 单条记录卡片：coUI-Kit 无卡片组件，按 ColorOS 分组卡样式自绘，整卡点击看详情、长按删除。
- * 不用库 `layout.Item`：它不支持长按，会丢掉长按删除；卡片本身是单行富内容，也没有可拆的行与分隔线。
- */
+/** Item 不提供长按，整行只由 combinedClickable 处理详情与删除，复制按钮独立响应。 */
 @Composable
 private fun CouiHistoryCard(
     item: TransferHistoryItem,
@@ -524,7 +498,6 @@ private fun CouiHistoryCard(
 ) {
     val scheme = CouiKitTheme.colorScheme
     val errorColor = couiDangerColor()
-    val shape = CouiPageDefaults.shape
     val latestOpenDetail by rememberUpdatedState(couiClick(onOpenDetail))
     val latestLongPress by rememberUpdatedState(onLongPress)
     val cardSource = remember { MutableInteractionSource() }
@@ -534,12 +507,6 @@ private fun CouiHistoryCard(
             item.isTextMessage -> AppIcons.Text
             item.isIncoming -> AppIcons.Receive
             else -> AppIcons.Send
-        }
-    val iconTint =
-        when (item.status) {
-            TransferStatus.Failed -> errorColor
-            TransferStatus.Canceled -> scheme.onSurfaceVariant
-            else -> scheme.accent
         }
     val statusLabel =
         when (item.status) {
@@ -570,107 +537,86 @@ private fun CouiHistoryCard(
         }
     val formattedTime = rememberUiTimeText("MM-dd HH:mm", item.timestamp)
 
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .clip(shape)
-                .couiSpotlight()
-                .background(scheme.card)
-                .couiButtonFeedback(CouiKitTheme.isDark, cardSource)
-                .combinedClickable(
-                    interactionSource = cardSource,
-                    indication = null,
-                    role = Role.Button,
-                    onLongClick = { latestLongPress() },
-                    onClick = { latestOpenDetail() },
-                ).padding(horizontal = CouiPageDefaults.rowPadding, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
+    Group {
+        Item(
             modifier =
                 Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(scheme.container),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = iconVector,
-                contentDescription = null,
-                modifier = Modifier.size(20.dp),
-                tint = iconTint,
-            )
-        }
-
-        Spacer(modifier = Modifier.width(12.dp))
-
-        Column(modifier = Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = titleText,
-                    kind = CouiTextKind.ItemTitle,
-                    maxLines = 1,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = statusLabel,
-                    kind = CouiTextKind.ItemSummary,
-                    color = statusColor,
-                    maxLines = 1,
-                )
-            }
-            Spacer(modifier = Modifier.height(3.dp))
-            Text(
-                text = detailText,
-                kind = CouiTextKind.ItemSummary,
-                color = scheme.onSurfaceVariant,
-                maxLines = if (item.isTextMessage) 2 else 1,
-            )
-            Spacer(modifier = Modifier.height(3.dp))
-            Text(
-                text = "${item.deviceIp} · ${item.formattedSize} · $formattedTime",
-                kind = CouiTextKind.GroupFooter,
-                color = scheme.onSurfaceVariant,
-                maxLines = 1,
-            )
-        }
-
-        if (item.isTextMessage && !item.textContent.isNullOrEmpty()) {
-            val textContent = item.textContent
-            Spacer(modifier = Modifier.width(8.dp))
-            val copySource = remember { MutableInteractionSource() }
-            Box(
-                modifier =
-                    Modifier
-                        .clickable(
-                            interactionSource = copySource,
-                            indication = null,
-                            enabled = true,
-                            role = Role.Button,
-                            onClick = couiClick { onCopyText(textContent) },
-                        ).couiMinTouchTarget(),
-                contentAlignment = Alignment.Center,
-            ) {
+                    .couiSpotlight()
+                    .couiButtonFeedback(CouiKitTheme.isDark, cardSource, list = true)
+                    .combinedClickable(
+                        interactionSource = cardSource,
+                        indication = null,
+                        role = Role.Button,
+                        onLongClickLabel = stringResource(R.string.history_detail_btn_delete_record),
+                        onLongClick = { latestLongPress() },
+                        onClick = { latestOpenDetail() },
+                    ),
+            contentPadding = PaddingValues(horizontal = CouiPageDefaults.rowPadding, vertical = 14.dp),
+            iconSize = 38.dp,
+            icon = {
                 Box(
-                    modifier =
-                        Modifier
-                            .clip(CouiCapsuleShape)
-                            .couiSpotlight(compact = true)
-                            .background(scheme.container)
-                            .couiButtonFeedback(CouiKitTheme.isDark, copySource)
-                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                    modifier = Modifier.fillMaxSize().background(scheme.container, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
+                    Icon(
+                        imageVector = iconVector,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                        tint = statusColor,
+                    )
+                }
+            },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = stringResource(R.string.btn_copy),
+                        text = titleText,
+                        kind = CouiTextKind.ItemTitle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = statusLabel,
                         kind = CouiTextKind.ItemSummary,
-                        color = scheme.accent,
+                        color = statusColor,
                         maxLines = 1,
                     )
                 }
-            }
-        }
+            },
+            summary = {
+                Text(
+                    text = detailText,
+                    kind = CouiTextKind.ItemSummary,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = if (item.isTextMessage) 2 else 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "${item.deviceIp} · ${item.formattedSize} · $formattedTime",
+                    kind = CouiTextKind.GroupFooter,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
+            trailing = {
+                if (item.isTextMessage && !item.textContent.isNullOrEmpty()) {
+                    val textContent = item.textContent
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(
+                        modifier = Modifier.heightIn(min = CouiPageDefaults.rowMinHeight),
+                        onClick = couiClick { onCopyText(textContent) },
+                    ) {
+                        Text(
+                            text = stringResource(R.string.btn_copy),
+                            kind = CouiTextKind.Button,
+                            color = scheme.accentOnSurface,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            },
+        )
     }
 }
