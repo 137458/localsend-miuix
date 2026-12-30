@@ -29,9 +29,8 @@ import com.itos.coui.switch.Switch
 import com.itos.coui.text.CouiTextKind
 import com.itos.coui.text.Text
 import com.itos.coui.theme.CouiTheme
+import org.localsend.miuix.ui.component.AppIcons
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.basic.ArrowUpDown
 
 // coUI-Kit 的 layout 包只提供 Group/Item/Divider/Footer 四个原语，没有 Preference 体系，
 // 行内标题、说明与取值需要页面自己拼。这里把三种文本收敛成统一入口，
@@ -206,7 +205,7 @@ internal fun <T> CouiChoiceRow(
                 ) {
                     CouiRowValue(value, enabled = enabled)
                     Icon(
-                        imageVector = MiuixIcons.Basic.ArrowUpDown,
+                        imageVector = AppIcons.ArrowUpDown,
                         contentDescription = null,
                         tint = if (enabled) pageColors.summary else pageColors.disabled,
                         modifier = Modifier.size(16.dp),

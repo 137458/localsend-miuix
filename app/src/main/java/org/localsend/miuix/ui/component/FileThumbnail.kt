@@ -59,10 +59,6 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.Forward
-import top.yukonga.miuix.kmp.icon.extended.Play
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowDialog
 
@@ -151,7 +147,7 @@ internal fun FileThumbnailContent(
                 ) {
                     // 播放角标恒定压在 55% 黑色蒙层上，白色是与主题无关的对比色，属蒙层特效而非主题色
                     Icon(
-                        imageVector = MiuixIcons.Play,
+                        imageVector = AppIcons.Play,
                         contentDescription = stringResource(R.string.preview_video_tag),
                         tint = Color.White,
                         modifier = Modifier.size(14.dp),
@@ -218,7 +214,7 @@ fun FilePreviewDialog(
                                 enabled = safeIndex > 0,
                             ) {
                                 Icon(
-                                    imageVector = MiuixIcons.Back,
+                                    imageVector = AppIcons.Previous,
                                     contentDescription = stringResource(R.string.preview_action_prev),
                                     tint = if (safeIndex > 0) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.35f),
                                 )
@@ -233,7 +229,7 @@ fun FilePreviewDialog(
                                 enabled = safeIndex < files.size - 1,
                             ) {
                                 Icon(
-                                    imageVector = MiuixIcons.Forward,
+                                    imageVector = AppIcons.Next,
                                     contentDescription = stringResource(R.string.preview_action_next),
                                     tint = if (safeIndex < files.size - 1) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.35f),
                                 )
@@ -314,7 +310,7 @@ fun FilePreviewDialog(
                             ) {
                                 // 播放键恒定压在 55% 黑色蒙层上，白色是与主题无关的对比色，属蒙层特效而非主题色
                                 Icon(
-                                    imageVector = MiuixIcons.Play,
+                                    imageVector = AppIcons.Play,
                                     contentDescription = stringResource(R.string.preview_video_content_desc),
                                     tint = Color.White,
                                     modifier = Modifier.size(28.dp),

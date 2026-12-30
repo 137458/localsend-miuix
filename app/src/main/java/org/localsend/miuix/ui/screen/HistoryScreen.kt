@@ -66,8 +66,6 @@ import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TopAppBar
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Delete
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -154,7 +152,7 @@ fun HistoryScreen(
                             if (history.isNotEmpty()) {
                                 IconButton(onClick = { showClearConfirmDialog = true }) {
                                     Icon(
-                                        imageVector = MiuixIcons.Delete,
+                                        imageVector = AppIcons.Delete,
                                         contentDescription = stringResource(R.string.history_dialog_clear_title),
                                         tint = colorScheme.error,
                                     )

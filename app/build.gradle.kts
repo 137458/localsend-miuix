@@ -119,8 +119,7 @@ dependencies {
     // Provides LocalNavigationEventDispatcherOwner needed by Miuix WindowDialog/NavigationBackHandler
     implementation("androidx.navigationevent:navigationevent-compose:1.2.0")
 
-    // Jetpack Compose: Miuix 0.9.5-rc02 依赖 foundation:1.13.0-rc01，coUI 17.0.3-alpha2 依赖 Compose 1.13.0
-    // (将 ui/foundation 抬升至 1.13.0，同时传递 kotlin-stdlib:2.4.21)。显式锁定 BOM 以消除隐式漂移，不可回钉至 1.7.6。
+    // 两套皮肤共用 Compose，最终版本由 BOM 和组件库的传递依赖共同决定。
     val composeBom = platform("androidx.compose:compose-bom-alpha:2026.08.01")
     implementation(composeBom)
     implementation("androidx.compose.ui:ui")
@@ -129,17 +128,17 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
 
     // Miuix (HyperOS Compose UI Library, Material, Nav & Blur Engine)
-    val miuixVersion = "0.9.5-rc02"
+    val miuixVersion = "0.9.5-rc07"
     implementation("top.yukonga.miuix.kmp:miuix-ui-android:$miuixVersion")
     implementation("top.yukonga.miuix.kmp:miuix-preference-android:$miuixVersion")
-    implementation("top.yukonga.miuix.kmp:miuix-icons-android:$miuixVersion")
+    implementation("top.yukonga.miuix.kmp:miuix-icons-symbol-android:$miuixVersion")
     implementation("top.yukonga.miuix.kmp:miuix-squircle-android:$miuixVersion")
     implementation("top.yukonga.miuix.kmp:miuix-material-android:$miuixVersion")
     implementation("top.yukonga.miuix.kmp:miuix-blur-android:$miuixVersion")
     implementation("top.yukonga.miuix.kmp:miuix-nav-android:$miuixVersion")
 
     // coUI-Kit (ColorOS Compose 皮肤方案；AAR 强制 minSdk 31，minCompileSdk 37.1，且依赖 Compose 1.13.0)
-    implementation("com.github.itoseo.coui-kit:coui:17.0.3-alpha2")
+    implementation("com.github.itoseo.coui-kit:coui:17.0.4-alpha1")
 
     // Kotlinx Coroutines & Serialization
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")

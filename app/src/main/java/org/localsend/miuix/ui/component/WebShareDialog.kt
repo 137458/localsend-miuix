@@ -50,8 +50,6 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Copy
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowBottomSheet
 
@@ -129,7 +127,7 @@ fun WebShareDialog(
                 )
                 IconButton(onClick = copyUrl) {
                     Icon(
-                        imageVector = MiuixIcons.Copy,
+                        imageVector = AppIcons.Copy,
                         contentDescription = stringResource(R.string.webshare_btn_copy_url),
                         tint = MiuixTheme.colorScheme.primary,
                         modifier = Modifier.size(20.dp),

@@ -76,6 +76,7 @@ import com.itos.coui.dialog.CouiDialogActionStyle
 import com.itos.coui.effect.couiButtonFeedback
 import com.itos.coui.layout.Divider
 import com.itos.coui.layout.Group
+import com.itos.coui.progressbar.LoadingIndicator
 import com.itos.coui.scroll.couiVerticalScroll
 import com.itos.coui.shape.CouiShape
 import com.itos.coui.sheet.CouiSheetButton
@@ -120,11 +121,6 @@ import org.localsend.miuix.updates.UpdatePrompt
 import org.localsend.miuix.util.InstallHelper
 import org.localsend.miuix.util.ThumbnailHelper
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.Copy
-import top.yukonga.miuix.kmp.icon.extended.Forward
-import top.yukonga.miuix.kmp.icon.extended.Play
 import java.io.File
 
 /** coUI 添加内容底部面板（使用库 `BottomSheet`）。 */
@@ -598,7 +594,7 @@ internal fun CouiWebShareDialog(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = MiuixIcons.Copy,
+                        imageVector = AppIcons.Copy,
                         contentDescription = stringResource(R.string.webshare_btn_copy_url),
                         tint = scheme.accentOnSurface,
                         modifier = Modifier.size(20.dp),
@@ -970,7 +966,7 @@ internal fun CouiAppPickerDialog(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
                 ) {
-                    CouiIndeterminateProgressBar()
+                    LoadingIndicator(modifier = Modifier.size(36.dp))
                     Text(
                         text = stringResource(R.string.app_picker_refreshing),
                         kind = CouiTextKind.ItemSummary,
@@ -1362,7 +1358,7 @@ internal fun CouiFilePreviewDialog(
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            imageVector = MiuixIcons.Back,
+                            imageVector = AppIcons.Previous,
                             contentDescription = stringResource(R.string.preview_action_prev),
                             tint = if (safeIndex > 0) scheme.accentOnSurface else scheme.onSurfaceVariant.copy(alpha = 0.35f),
                             modifier = Modifier.size(20.dp),
@@ -1383,7 +1379,7 @@ internal fun CouiFilePreviewDialog(
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            imageVector = MiuixIcons.Forward,
+                            imageVector = AppIcons.Next,
                             contentDescription = stringResource(R.string.preview_action_next),
                             tint = if (safeIndex < renderFiles.size - 1) scheme.accentOnSurface else scheme.onSurfaceVariant.copy(alpha = 0.35f),
                             modifier = Modifier.size(20.dp),
@@ -1465,7 +1461,7 @@ internal fun CouiFilePreviewDialog(
                     ) {
                         // 播放键叠于半透黑遮罩上方，白前景与主题无关
                         Icon(
-                            imageVector = MiuixIcons.Play,
+                            imageVector = AppIcons.Play,
                             contentDescription = stringResource(R.string.preview_video_content_desc),
                             tint = Color.White,
                             modifier = Modifier.size(28.dp),

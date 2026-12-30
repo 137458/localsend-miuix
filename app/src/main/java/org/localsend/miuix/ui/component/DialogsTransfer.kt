@@ -38,6 +38,7 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.squircle.rememberSquircleShape
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowBottomSheet
 import top.yukonga.miuix.kmp.window.WindowDialog
@@ -158,6 +159,7 @@ fun IncomingTransferDialog(
                         )
                     }
                 } else {
+                    val selectionShape = rememberSquircleShape(RoundedCornerShape(DialogTokens.ChipCorner))
                     val totalFilesCount = session.files.size
                     val isAllSelected = selectedFileIds.size == totalFilesCount && totalFilesCount > 0
 
@@ -192,19 +194,14 @@ fun IncomingTransferDialog(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier =
                                         Modifier
-                                            .clip(RoundedCornerShape(DialogTokens.ChipCorner))
+                                            .clip(selectionShape)
                                             .toggleable(
                                                 value = isAllSelected,
                                                 role = Role.Checkbox,
                                                 onValueChange = { toggleAll() },
                                             ).padding(horizontal = 4.dp, vertical = 2.dp),
                                 ) {
-                                    Checkbox(
-                                        state =
-                                            androidx.compose.ui.state
-                                                .ToggleableState(isAllSelected),
-                                        onClick = {},
-                                    )
+                                    Checkbox(checked = isAllSelected, onCheckedChange = null)
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
                                         text = stringResource(R.string.dialog_incoming_select_all),
@@ -239,7 +236,7 @@ fun IncomingTransferDialog(
                                         modifier =
                                             Modifier
                                                 .fillMaxWidth()
-                                                .clip(RoundedCornerShape(DialogTokens.ChipCorner))
+                                                .clip(selectionShape)
                                                 .toggleable(
                                                     value = isChecked,
                                                     enabled = totalFilesCount > 1,
@@ -249,12 +246,7 @@ fun IncomingTransferDialog(
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         if (totalFilesCount > 1) {
-                                            Checkbox(
-                                                state =
-                                                    androidx.compose.ui.state
-                                                        .ToggleableState(isChecked),
-                                                onClick = {},
-                                            )
+                                            Checkbox(checked = isChecked, onCheckedChange = null)
                                             Spacer(modifier = Modifier.width(8.dp))
                                         }
                                         FileThumbnail(

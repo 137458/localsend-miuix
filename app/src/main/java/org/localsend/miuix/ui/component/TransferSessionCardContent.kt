@@ -40,10 +40,6 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Close
-import top.yukonga.miuix.kmp.icon.extended.Copy
-import top.yukonga.miuix.kmp.icon.extended.Messages
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -74,7 +70,7 @@ internal fun TextMessageCardContent(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = MiuixIcons.Messages,
+                    imageVector = AppIcons.Messages,
                     contentDescription = null,
                     tint = MiuixTheme.colorScheme.primary,
                     modifier = Modifier.size(20.dp),
@@ -119,7 +115,7 @@ internal fun TextMessageCardContent(
                 }
                 IconButton(onClick = onCancel) {
                     Icon(
-                        imageVector = MiuixIcons.Close,
+                        imageVector = AppIcons.Close,
                         contentDescription = stringResource(R.string.action_cancel_transfer),
                         tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
@@ -180,7 +176,7 @@ internal fun TextMessageCardContent(
                 colors = if (detectedUrl != null) ButtonDefaults.buttonColors() else ButtonDefaults.buttonColorsPrimary(),
             ) {
                 Icon(
-                    imageVector = MiuixIcons.Copy,
+                    imageVector = AppIcons.Copy,
                     contentDescription = null,
                     modifier = Modifier.size(16.dp),
                 )
@@ -287,7 +283,7 @@ internal fun FileTransferCardContent(
                 }
                 IconButton(onClick = onCancel) {
                     Icon(
-                        imageVector = MiuixIcons.Close,
+                        imageVector = AppIcons.Close,
                         contentDescription = stringResource(R.string.action_cancel_transfer),
                         tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )

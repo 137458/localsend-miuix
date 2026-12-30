@@ -76,14 +76,6 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.AddFolder
-import top.yukonga.miuix.kmp.icon.extended.Close
-import top.yukonga.miuix.kmp.icon.extended.Delete
-import top.yukonga.miuix.kmp.icon.extended.ExpandLess
-import top.yukonga.miuix.kmp.icon.extended.ExpandMore
-import top.yukonga.miuix.kmp.icon.extended.Folder
-import top.yukonga.miuix.kmp.icon.extended.Image
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -416,7 +408,7 @@ fun HomeScreen(
                                                     onClick = { manager.removeFile(file.id) },
                                                 ) {
                                                     Icon(
-                                                        imageVector = MiuixIcons.Delete,
+                                                        imageVector = AppIcons.Delete,
                                                         contentDescription = stringResource(R.string.btn_delete),
                                                         tint = MiuixTheme.colorScheme.error,
                                                     )
@@ -444,7 +436,7 @@ fun HomeScreen(
                                             )
                                             Spacer(modifier = Modifier.width(4.dp))
                                             Icon(
-                                                imageVector = if (isFileListExpanded) MiuixIcons.ExpandLess else MiuixIcons.ExpandMore,
+                                                imageVector = if (isFileListExpanded) AppIcons.ExpandLess else AppIcons.ExpandMore,
                                                 contentDescription = if (isFileListExpanded) stringResource(R.string.action_collapse) else stringResource(R.string.action_expand),
                                                 tint = if (isFileListExpanded) MiuixTheme.colorScheme.onSurfaceVariantSummary else MiuixTheme.colorScheme.primary,
                                                 modifier = Modifier.size(16.dp),
@@ -463,19 +455,19 @@ fun HomeScreen(
                                 Row(modifier = Modifier.fillMaxWidth()) {
                                     QuickActionItem(
                                         title = stringResource(R.string.send_quick_action_files),
-                                        icon = MiuixIcons.Folder,
+                                        icon = AppIcons.Folder,
                                         onClick = actions.onPickFiles,
                                         modifier = Modifier.weight(1f),
                                     )
                                     QuickActionItem(
                                         title = stringResource(R.string.send_quick_action_folder),
-                                        icon = MiuixIcons.AddFolder,
+                                        icon = AppIcons.AddFolder,
                                         onClick = actions.onPickFolder,
                                         modifier = Modifier.weight(1f),
                                     )
                                     QuickActionItem(
                                         title = stringResource(R.string.send_quick_action_media),
-                                        icon = MiuixIcons.Image,
+                                        icon = AppIcons.Image,
                                         onClick = actions.onPickMedia,
                                         modifier = Modifier.weight(1f),
                                     )
@@ -544,7 +536,7 @@ fun HomeScreen(
                                         endActions = {
                                             IconButton(onClick = { manager.clearTargetResendDevice() }) {
                                                 Icon(
-                                                    imageVector = MiuixIcons.Close,
+                                                    imageVector = AppIcons.Close,
                                                     contentDescription = stringResource(R.string.btn_cancel),
                                                     tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                                 )

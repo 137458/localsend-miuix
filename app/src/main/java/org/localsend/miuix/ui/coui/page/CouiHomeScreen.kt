@@ -58,6 +58,7 @@ import com.itos.coui.layout.CouiPageDefaults
 import com.itos.coui.layout.Divider
 import com.itos.coui.layout.Item
 import com.itos.coui.layout.Scaffold
+import com.itos.coui.progressbar.LoadingIndicator
 import com.itos.coui.scroll.rememberCouiOverscrollEffect
 import com.itos.coui.shape.CouiCapsuleShape
 import com.itos.coui.shape.CouiShape
@@ -85,19 +86,10 @@ import org.localsend.miuix.ui.coui.component.couiClick
 import org.localsend.miuix.ui.coui.component.couiMinTouchTarget
 import org.localsend.miuix.ui.coui.component.couiSpotlight
 import org.localsend.miuix.ui.coui.dialog.CouiFilePreviewDialog
-import org.localsend.miuix.ui.coui.dialog.CouiIndeterminateProgressBar
 import org.localsend.miuix.ui.coui.theme.couiDangerColor
 import org.localsend.miuix.ui.coui.theme.couiSuccessColor
 import org.localsend.miuix.ui.screen.HomeActions
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.AddFolder
-import top.yukonga.miuix.kmp.icon.extended.Close
-import top.yukonga.miuix.kmp.icon.extended.Delete
-import top.yukonga.miuix.kmp.icon.extended.ExpandLess
-import top.yukonga.miuix.kmp.icon.extended.ExpandMore
-import top.yukonga.miuix.kmp.icon.extended.Folder
-import top.yukonga.miuix.kmp.icon.extended.Image
 
 // 首页列表前两项结构固定：0 是本机状态分区，1 是接收分区标题（无接收任务时该分区整体不渲染）。
 // 顶栏接收中胶囊据此定位，避免此前写死索引 1 而在列表结构变化后滚错位置。
@@ -445,7 +437,7 @@ fun CouiHomeScreen(
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Icon(
-                                        imageVector = if (isFileListExpanded) MiuixIcons.ExpandLess else MiuixIcons.ExpandMore,
+                                        imageVector = if (isFileListExpanded) AppIcons.ExpandLess else AppIcons.ExpandMore,
                                         contentDescription = null,
                                         tint = expandTint,
                                         modifier = Modifier.size(16.dp),
@@ -467,19 +459,19 @@ fun CouiHomeScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             CouiQuickAction(
                                 title = stringResource(R.string.send_quick_action_files),
-                                icon = MiuixIcons.Folder,
+                                icon = AppIcons.Folder,
                                 onClick = actions.onPickFiles,
                                 modifier = Modifier.weight(1f),
                             )
                             CouiQuickAction(
                                 title = stringResource(R.string.send_quick_action_folder),
-                                icon = MiuixIcons.AddFolder,
+                                icon = AppIcons.AddFolder,
                                 onClick = actions.onPickFolder,
                                 modifier = Modifier.weight(1f),
                             )
                             CouiQuickAction(
                                 title = stringResource(R.string.send_quick_action_media),
-                                icon = MiuixIcons.Image,
+                                icon = AppIcons.Image,
                                 onClick = actions.onPickMedia,
                                 modifier = Modifier.weight(1f),
                             )
@@ -536,7 +528,7 @@ fun CouiHomeScreen(
                             summary = resendDev.displaySummary,
                             trailing = {
                                 CouiIconAction(
-                                    icon = MiuixIcons.Close,
+                                    icon = AppIcons.Close,
                                     contentDescription = stringResource(R.string.btn_cancel),
                                     tint = CouiTheme.colorScheme.onSurfaceVariant,
                                     onClick = { manager.clearTargetResendDevice() },
@@ -579,14 +571,17 @@ fun CouiHomeScreen(
             if (isScanning) {
                 item {
                     CouiHomeSection {
-                        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            LoadingIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
                             Text(
                                 text = stringResource(R.string.send_scanning_subnet_hint),
                                 kind = CouiTextKind.ItemSummary,
                                 color = CouiTheme.colorScheme.accentOnSurface,
                             )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            CouiIndeterminateProgressBar()
                         }
                     }
                 }
@@ -901,7 +896,7 @@ private fun CouiSelectedFileRow(
             )
         }
         CouiIconAction(
-            icon = MiuixIcons.Delete,
+            icon = AppIcons.Delete,
             contentDescription = stringResource(R.string.btn_delete),
             tint = couiDangerColor(),
             onClick = onRemove,

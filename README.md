@@ -74,7 +74,7 @@ LocalSend 协议的 Android 原生客户端，兼容官方及第三方 LocalSend
 - JDK 21
 - Android SDK Platform 37.2（`compileSdk = 37.2`、`targetSdk = 35`、`minSdk = 31`）
 - Gradle 9.6.1
-- Android Gradle Plugin 9.2.1
+- Android Gradle Plugin 9.5.3
 
 常用命令：
 

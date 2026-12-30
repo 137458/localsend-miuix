@@ -29,12 +29,6 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Close
-import top.yukonga.miuix.kmp.icon.extended.Messages
-import top.yukonga.miuix.kmp.icon.extended.Ok
-import top.yukonga.miuix.kmp.icon.extended.Report
-import top.yukonga.miuix.kmp.icon.extended.Timer
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -54,7 +48,7 @@ internal fun InlineTextMessageProgress(
             modifier = Modifier.weight(1f),
         ) {
             Icon(
-                imageVector = MiuixIcons.Messages,
+                imageVector = AppIcons.Messages,
                 contentDescription = null,
                 tint = MiuixTheme.colorScheme.primary,
                 modifier = Modifier.size(18.dp),
@@ -85,7 +79,7 @@ internal fun InlineTextMessageProgress(
         if (session.status == TransferStatus.InProgress || session.status == TransferStatus.WaitingApproval) {
             IconButton(onClick = onCancel, modifier = Modifier.size(32.dp)) {
                 Icon(
-                    imageVector = MiuixIcons.Close,
+                    imageVector = AppIcons.Close,
                     contentDescription = stringResource(R.string.action_cancel_transfer),
                     tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     modifier = Modifier.size(16.dp),
@@ -148,21 +142,21 @@ internal fun InlineFileTransferProgress(
             when (session.status) {
                 TransferStatus.Completed ->
                     Icon(
-                        imageVector = MiuixIcons.Ok,
+                        imageVector = AppIcons.Check,
                         contentDescription = null,
                         tint = MiuixTheme.colorScheme.primary,
                         modifier = Modifier.size(16.dp),
                     )
                 TransferStatus.Failed ->
                     Icon(
-                        imageVector = MiuixIcons.Report,
+                        imageVector = AppIcons.Report,
                         contentDescription = null,
                         tint = MiuixTheme.colorScheme.error,
                         modifier = Modifier.size(16.dp),
                     )
                 TransferStatus.WaitingApproval ->
                     Icon(
-                        imageVector = MiuixIcons.Timer,
+                        imageVector = AppIcons.Timer,
                         contentDescription = null,
                         tint = MiuixTheme.colorScheme.primary,
                         modifier = Modifier.size(16.dp),
@@ -176,7 +170,7 @@ internal fun InlineFileTransferProgress(
                     )
                 TransferStatus.Canceled ->
                     Icon(
-                        imageVector = MiuixIcons.Close,
+                        imageVector = AppIcons.Close,
                         contentDescription = null,
                         tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         modifier = Modifier.size(16.dp),
@@ -225,7 +219,7 @@ internal fun InlineFileTransferProgress(
                 }
                 IconButton(onClick = onCancel, modifier = Modifier.size(30.dp)) {
                     Icon(
-                        imageVector = MiuixIcons.Close,
+                        imageVector = AppIcons.Close,
                         contentDescription = stringResource(R.string.action_cancel_transfer),
                         tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         modifier = Modifier.size(16.dp),

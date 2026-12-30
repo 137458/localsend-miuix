@@ -94,8 +94,6 @@ import org.localsend.miuix.ui.coui.theme.couiDangerColor
 import org.localsend.miuix.ui.util.openDownloadFolder
 import org.localsend.miuix.ui.util.rememberUiTimeText
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Delete
 import com.itos.coui.theme.CouiTheme as CouiKitTheme
 
 /**
@@ -211,7 +209,7 @@ fun CouiHistoryScreen(
                             )
                             if (history.isNotEmpty()) {
                                 CouiTopBarIconAction(
-                                    icon = MiuixIcons.Delete,
+                                    icon = AppIcons.Delete,
                                     contentDescription = stringResource(R.string.history_dialog_clear_title),
                                     tint = errorColor,
                                     onClick = { showClearConfirmDialog = true },

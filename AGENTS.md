@@ -8,7 +8,7 @@
 
 - JDK 21（`jvmTarget = JVM_21`、`sourceCompatibility` 与 `targetCompatibility = 21`）
 - Android SDK Platform 37.2（`compileSdk = 37.2`、`targetSdk = 35`、`minSdk = 31`）
-- Gradle 9.6.1、Android Gradle Plugin 9.2.1
+- Gradle 9.6.1、Android Gradle Plugin 9.5.3
 
 每次代码改动完成后，以下四条命令必须全部通过：
 
@@ -71,8 +71,9 @@
 
 ## coUI 回退边界
 
-当前依赖 `com.github.itoseo.coui-kit:coui:17.0.3-alpha2`，库中部分原语要求 API 34，而模块 `minSdk = 31`。统一采用「`SDK_INT` 分派 + 同文件低版本平替」，不为使用库抬高 `minSdk`。
+当前依赖 `com.github.itoseo.coui-kit:coui:17.0.4-alpha1`，库中部分原语要求 API 34，而模块 `minSdk = 31`。统一采用「`SDK_INT` 分派 + 同文件低版本平替」，不为使用库抬高 `minSdk`。
 
+- **面板与加载提示**：传输面板统一复用 `rememberCouiDialogPlacement()`，窗口宽度达到 600 dp 时居中。子网扫描与应用列表加载使用库 `LoadingIndicator`。
 - **TopAppBar 按钮组**（`ui/coui/component/CouiCommonComponents.kt`，`COUI_TOP_BAR_BUTTON_MIN_SDK = 34`）：API 34 及以上使用 `TopAppBarButtonGroup` 与 `TopAppBarButton`，低版本使用 `CouiIconAction` 与紧凑 `Row`。
 - **导航栏**（`ui/coui/component/CouiSkinNavigationBar.kt`，`COUI_FLOATING_NAV_BAR_MIN_SDK = 34`）：悬浮样式在 API 34 及以上使用库 `NavigationBar`，低版本使用同文件 `CouiPlainNavigationBar`；库无非悬浮底栏原语，非悬浮样式统一使用同文件 `CouiDockedNavigationBar`。非悬浮底栏仅消费 `navigationBars` 与 `displayCutout` 的水平与底部 inset，避免软键盘弹出时被 `ime` 顶起。
 - **分段控件**（`ui/coui/page/CouiHistoryScreen.kt`，`COUI_SEGMENTED_CONTROL_MIN_SDK = 34`）：API 34 及以上使用 `SegmentedControl`，低版本使用 `CouiPlainFilterTabs`。

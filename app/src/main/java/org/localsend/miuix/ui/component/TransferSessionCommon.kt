@@ -36,10 +36,6 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Ok
-import top.yukonga.miuix.kmp.icon.extended.Report
-import top.yukonga.miuix.kmp.icon.extended.Timer
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -196,7 +192,7 @@ internal fun FileDetailItem(
         when (file.status) {
             TransferStatus.Completed ->
                 Icon(
-                    imageVector = MiuixIcons.Ok,
+                    imageVector = AppIcons.Check,
                     contentDescription = stringResource(R.string.status_completed),
                     tint = MiuixTheme.colorScheme.primary,
                     modifier = Modifier.size(18.dp),
@@ -209,14 +205,14 @@ internal fun FileDetailItem(
                 )
             TransferStatus.Failed ->
                 Icon(
-                    imageVector = MiuixIcons.Report,
+                    imageVector = AppIcons.Report,
                     contentDescription = stringResource(R.string.status_failed),
                     tint = MiuixTheme.colorScheme.error,
                     modifier = Modifier.size(18.dp),
                 )
             TransferStatus.WaitingApproval, TransferStatus.Canceled ->
                 Icon(
-                    imageVector = MiuixIcons.Timer,
+                    imageVector = AppIcons.Timer,
                     contentDescription = stringResource(R.string.status_waiting),
                     tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     modifier = Modifier.size(16.dp),

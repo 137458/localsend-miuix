@@ -10,7 +10,7 @@ import androidx.compose.ui.graphics.vector.PathBuilder
 import androidx.compose.ui.unit.dp
 
 /**
- * Miuix 官方图标库（miuix-icons 0.9.4，收录 156 项）未覆盖语义的自绘补充。
+ * 保留定制的文件类型图案与 Symbol 未覆盖的设备图标。
  *
  * 几何沿用官方线性图标的度量：24dp 网格、1.7dp 描边、圆头端点与圆角连接，
  * 与 [top.yukonga.miuix.kmp.icon.MiuixIcons] 中的图标并排时粗细与转角一致。
@@ -236,30 +236,6 @@ object MiuixStyleIcons {
                 arcToRelative(4.3f, 8.5f, 0f, false, false, 0f, 17f)
                 arcToRelative(4.3f, 8.5f, 0f, false, false, 0f, -17f)
                 close()
-            },
-        )
-
-    /** 平板设备：竖屏机身与底部指示条 */
-    val Tablet: ImageVector =
-        icon(
-            name = "MiuixStyleIcons.Tablet",
-            strokePath = {
-                roundedRect(5.4f, 2.6f, 13.2f, 18.8f, 2.8f)
-                moveTo(9.9f, 18.3f)
-                horizontalLineTo(14.1f)
-            },
-        )
-
-    /** 桌面设备：宽屏显示器与底座 */
-    val Computer: ImageVector =
-        icon(
-            name = "MiuixStyleIcons.Computer",
-            strokePath = {
-                roundedRect(2.6f, 3.4f, 18.8f, 11.6f, 2.2f)
-                moveTo(12f, 15f)
-                verticalLineTo(18.2f)
-                moveTo(6.6f, 20.6f)
-                horizontalLineTo(17.4f)
             },
         )
 

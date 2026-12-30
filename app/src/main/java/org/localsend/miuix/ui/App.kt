@@ -205,12 +205,13 @@ fun App(manager: LocalSendManager) {
     val tabHome = stringResource(R.string.nav_tab_home)
     val tabHistory = stringResource(R.string.nav_tab_history)
     val tabSettings = stringResource(R.string.nav_tab_settings)
+    val selectedTab = pagerState.currentPage
     val navigationItems =
-        remember(tabHome, tabHistory, tabSettings) {
+        remember(tabHome, tabHistory, tabSettings, selectedTab) {
             listOf(
-                NavigationItem(tabHome, AppIcons.Home),
-                NavigationItem(tabHistory, AppIcons.History),
-                NavigationItem(tabSettings, AppIcons.Settings),
+                NavigationItem(tabHome, if (selectedTab == 0) AppIcons.HomeSelected else AppIcons.Home),
+                NavigationItem(tabHistory, if (selectedTab == 1) AppIcons.HistorySelected else AppIcons.History),
+                NavigationItem(tabSettings, if (selectedTab == 2) AppIcons.SettingsSelected else AppIcons.Settings),
             )
         }
 
@@ -469,14 +470,12 @@ fun App(manager: LocalSendManager) {
                         } else {
                             null
                         }
-                    // miuix-icons 0.9.4 只有 Cloud/Favorites/Folder/Notes 带 Fill 变体，Home/Recent/Settings
-                    // 都没有填充版：省略 selectedIcon 与传入同一图标等价，不在本层另造图形。
                     val couiNavItems =
                         remember(tabHome, tabHistory, tabSettings) {
                             listOf(
-                                CouiNavigationItem(title = tabHome, icon = AppIcons.Home),
-                                CouiNavigationItem(title = tabHistory, icon = AppIcons.History),
-                                CouiNavigationItem(title = tabSettings, icon = AppIcons.Settings),
+                                CouiNavigationItem(title = tabHome, icon = AppIcons.Home, selectedIcon = AppIcons.HomeSelected),
+                                CouiNavigationItem(title = tabHistory, icon = AppIcons.History, selectedIcon = AppIcons.HistorySelected),
+                                CouiNavigationItem(title = tabSettings, icon = AppIcons.Settings, selectedIcon = AppIcons.SettingsSelected),
                             )
                         }
                     val mainEntry: @Composable () -> Unit = {

@@ -32,9 +32,6 @@ import org.localsend.miuix.model.TransferStatus
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.ExpandLess
-import top.yukonga.miuix.kmp.icon.extended.ExpandMore
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 会话总进度条：等待批准时显示不确定进度，其余状态按会话进度平滑过渡。 */
@@ -128,7 +125,7 @@ internal fun SessionFileList(
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
         Icon(
-            imageVector = if (isExpanded) MiuixIcons.ExpandLess else MiuixIcons.ExpandMore,
+            imageVector = if (isExpanded) AppIcons.ExpandLess else AppIcons.ExpandMore,
             contentDescription = if (isExpanded) stringResource(R.string.action_collapse) else stringResource(R.string.action_expand),
             tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             modifier = Modifier.size(iconSize),

@@ -62,6 +62,7 @@ import org.localsend.miuix.R
 import org.localsend.miuix.manager.LocalSendManager
 import org.localsend.miuix.manager.UpdateCheckResult
 import org.localsend.miuix.manager.UpdateManager
+import org.localsend.miuix.ui.component.AppIcons
 import org.localsend.miuix.ui.component.MarkdownText
 import org.localsend.miuix.ui.component.updateBrowserUrl
 import org.localsend.miuix.ui.component.updateProgressDetail
@@ -78,8 +79,6 @@ import org.localsend.miuix.ui.coui.dialog.rememberCouiDialogMaterial
 import org.localsend.miuix.ui.coui.theme.couiDangerColor
 import org.localsend.miuix.updates.UpdateDownloadState
 import org.localsend.miuix.updates.UpdatePrompt
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
 import kotlin.math.round
 
 /**
@@ -182,7 +181,7 @@ fun CouiUpdateScreen(
                     title = stringResource(R.string.update_screen_title),
                     navigationIcon = {
                         CouiTopBarIconAction(
-                            icon = MiuixIcons.Back,
+                            icon = AppIcons.Back,
                             contentDescription = stringResource(R.string.action_back),
                             onClick = onBack,
                         )

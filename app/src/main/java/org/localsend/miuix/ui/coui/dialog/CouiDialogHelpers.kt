@@ -1,18 +1,11 @@
 package org.localsend.miuix.ui.coui.dialog
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -20,7 +13,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -62,14 +54,13 @@ import com.itos.coui.text.CouiTextKind
 import com.itos.coui.text.Text
 import com.itos.coui.text.rememberCouiTextStyle
 import com.itos.coui.theme.CouiTheme
+import org.localsend.miuix.ui.component.AppIcons
 import org.localsend.miuix.ui.coui.component.couiClick
 import org.localsend.miuix.ui.coui.component.couiMinTouchTarget
 import org.localsend.miuix.ui.coui.component.couiSelection
 import org.localsend.miuix.ui.coui.component.couiSpotlight
 import org.localsend.miuix.ui.coui.theme.couiDangerColor
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Close
 
 /**
  * 标记窗口根是否已挂入 `ProvideCouiMenuBackdrop`：库的 `LocalCouiMenuBackdrop` 为 `internal`，
@@ -189,6 +180,7 @@ internal fun CouiBottomSheet(
         visible = visible,
         onDismissRequest = onDismissRequest,
         sheetHeight = sheetHeight,
+        placement = rememberCouiDialogPlacement(),
         material = rememberCouiSheetMaterial(),
         showDragHandle = showDragHandle,
         nestedScrollEnabled = nestedScrollEnabled,
@@ -462,7 +454,7 @@ internal fun CouiDialogTextField(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = MiuixIcons.Close,
+                        imageVector = AppIcons.Close,
                         contentDescription = clearContentDescription,
                         tint = scheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp),
@@ -493,42 +485,6 @@ internal fun CouiDialogProgressBar(
             modifier =
                 Modifier
                     .fillMaxWidth(clamped)
-                    .height(6.dp)
-                    .clip(CouiCapsuleShape)
-                    .background(scheme.accent),
-        )
-    }
-}
-
-/** coUI 风格的细长胶囊不定进度脉冲条（库无原生线性进度指示器时替代 Miuix LinearProgressIndicator）。 */
-@Composable
-internal fun CouiIndeterminateProgressBar(modifier: Modifier = Modifier) {
-    val transition = rememberInfiniteTransition(label = "coui_indeterminate_progress")
-    val fraction by transition.animateFloat(
-        initialValue = -0.35f,
-        targetValue = 1.0f,
-        animationSpec =
-            infiniteRepeatable(
-                animation = tween(durationMillis = 1000, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-        label = "coui_indeterminate_progress_offset",
-    )
-    val scheme = CouiTheme.colorScheme
-    BoxWithConstraints(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .height(6.dp)
-                .clip(CouiCapsuleShape)
-                .background(scheme.onSurface.copy(alpha = if (CouiTheme.isDark) 0.12f else 0.08f)),
-    ) {
-        val barWidth = maxWidth * 0.35f
-        Box(
-            modifier =
-                Modifier
-                    .offset(x = maxWidth * fraction)
-                    .width(barWidth)
                     .height(6.dp)
                     .clip(CouiCapsuleShape)
                     .background(scheme.accent),
