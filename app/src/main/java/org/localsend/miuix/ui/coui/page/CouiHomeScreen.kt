@@ -10,12 +10,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -256,7 +258,6 @@ fun CouiHomeScreen(
                     CouiTopBarIconAction(
                         icon = AppIcons.Edit,
                         contentDescription = stringResource(R.string.action_input_ip),
-                        tint = if (isRefreshing) CouiTheme.colorScheme.onSurfaceVariant else null,
                         onClick = actions.onManualIp,
                     )
                     CouiTopBarIconAction(
@@ -434,44 +435,50 @@ fun CouiHomeScreen(
                         modifier = Modifier.fillMaxWidth().padding(CouiPageDefaults.rowPadding),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.height(IntrinsicSize.Max),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
                             CouiQuickAction(
                                 title = stringResource(R.string.send_quick_action_files),
                                 icon = AppIcons.Folder,
                                 onClick = actions.onPickFiles,
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
                             )
                             CouiQuickAction(
                                 title = stringResource(R.string.send_quick_action_folder),
                                 icon = AppIcons.AddFolder,
                                 onClick = actions.onPickFolder,
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
                             )
                             CouiQuickAction(
                                 title = stringResource(R.string.send_quick_action_media),
                                 icon = AppIcons.Image,
                                 onClick = actions.onPickMedia,
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
                             )
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.height(IntrinsicSize.Max),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
                             CouiQuickAction(
                                 title = stringResource(R.string.send_quick_action_apps),
                                 icon = AppIcons.App,
                                 onClick = actions.onPickApps,
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
                             )
                             CouiQuickAction(
                                 title = stringResource(R.string.send_quick_action_text),
                                 icon = AppIcons.Text,
                                 onClick = actions.onSendText,
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
                             )
                             CouiQuickAction(
                                 title = stringResource(R.string.send_quick_action_clipboard),
                                 icon = AppIcons.Paste,
                                 onClick = actions.onPasteClipboard,
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
                             )
                         }
                     }
@@ -759,8 +766,10 @@ private fun CouiQuickAction(
                 text = title,
                 kind = CouiTextKind.ItemSummary,
                 color = CouiTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 4.dp),
             )
         }
     }

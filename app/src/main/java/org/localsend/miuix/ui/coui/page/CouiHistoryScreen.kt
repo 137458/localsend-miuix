@@ -399,7 +399,11 @@ private fun CouiPlainFilterTabs(
     val scheme = CouiKitTheme.colorScheme
     val dark = CouiKitTheme.isDark
     Box(
-        modifier = Modifier.fillMaxWidth(),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                .padding(horizontal = CouiPageDefaults.horizontalMargin, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         Box(

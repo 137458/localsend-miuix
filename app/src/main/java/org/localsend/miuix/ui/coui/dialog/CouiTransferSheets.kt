@@ -755,6 +755,7 @@ internal fun CouiAppPickerDialog(
     var isLoading by remember { mutableStateOf(true) }
     var isRefreshing by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
+    var searchExpanded by remember { mutableStateOf(false) }
     var showSystemApps by remember { mutableStateOf(false) }
     var selectedPackages by remember { mutableStateOf<Set<String>>(emptySet()) }
 
@@ -765,6 +766,8 @@ internal fun CouiAppPickerDialog(
             }
             allApps = manager.getInstalledApps(forceRefresh = false)
             selectedPackages = emptySet()
+            searchQuery = ""
+            searchExpanded = false
             isLoading = false
         }
     }
@@ -817,7 +820,6 @@ internal fun CouiAppPickerDialog(
             modifier = Modifier.fillMaxWidth().weight(1f),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            var searchExpanded by remember { mutableStateOf(searchQuery.isNotEmpty()) }
             SearchBar(
                 modifier = Modifier.fillMaxWidth(),
                 state = rememberCouiSearchBarState(expanded = searchExpanded),

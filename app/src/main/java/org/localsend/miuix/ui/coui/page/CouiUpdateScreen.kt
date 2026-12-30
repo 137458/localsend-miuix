@@ -425,7 +425,7 @@ private fun CouiDownloadActions(
     onBrowser: () -> Unit,
     onDownload: () -> Unit,
 ) {
-    if (state !is UpdateDownloadState.Downloading) {
+    if (state !is UpdateDownloadState.Idle || hasNew) {
         Spacer(modifier = Modifier.height(14.dp))
     }
     when (state) {

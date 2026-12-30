@@ -54,10 +54,17 @@ internal fun CouiInlineTransferProgress(
     val waiting = session.status == TransferStatus.WaitingApproval
     val running = session.status == TransferStatus.InProgress
     val failed = session.status == TransferStatus.Failed || session.isPartialFailure
-    val color =
+    val iconTint =
+        when {
+            failed -> couiDangerColor()
+            waiting || running || session.status == TransferStatus.Completed -> scheme.accentOnSurface
+            else -> scheme.onSurfaceVariant
+        }
+    val statusColor =
         when {
             failed -> couiDangerColor()
             waiting || session.status == TransferStatus.Completed -> scheme.accentOnSurface
+            running -> scheme.onSurface
             else -> scheme.onSurfaceVariant
         }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -78,7 +85,7 @@ internal fun CouiInlineTransferProgress(
                             else -> AppIcons.Send
                         },
                     contentDescription = null,
-                    tint = color,
+                    tint = iconTint,
                 )
             },
             trailing = {
@@ -93,7 +100,7 @@ internal fun CouiInlineTransferProgress(
             Text(
                 text = if (session.isTextMessage) inlineTextStatus(session) else inlineFileStatus(session),
                 kind = CouiTextKind.ItemSummary,
-                color = color,
+                color = statusColor,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
