@@ -15,11 +15,12 @@ import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -41,9 +42,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -64,7 +63,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -74,15 +72,20 @@ import com.itos.coui.checkbox.Checkbox
 import com.itos.coui.dialog.CouiDialogAction
 import com.itos.coui.dialog.CouiDialogActionStyle
 import com.itos.coui.effect.couiButtonFeedback
+import com.itos.coui.icon.Icon
 import com.itos.coui.layout.Divider
 import com.itos.coui.layout.Group
+import com.itos.coui.layout.Item
 import com.itos.coui.progressbar.LoadingIndicator
 import com.itos.coui.scroll.couiVerticalScroll
+import com.itos.coui.scroll.rememberCouiOverscrollEffect
+import com.itos.coui.search.SearchBar
+import com.itos.coui.search.rememberCouiSearchBarState
 import com.itos.coui.shape.CouiShape
 import com.itos.coui.sheet.CouiSheetButton
+import com.itos.coui.sheet.rememberCouiSheetSurfaceBackdrop
 import com.itos.coui.text.CouiTextKind
 import com.itos.coui.text.Text
-import com.itos.coui.text.rememberCouiTextStyle
 import com.itos.coui.theme.CouiTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -96,9 +99,6 @@ import org.localsend.miuix.model.FileItem
 import org.localsend.miuix.model.TransferHistoryItem
 import org.localsend.miuix.model.TransferStatus
 import org.localsend.miuix.ui.component.AppIcons
-import org.localsend.miuix.ui.component.FileThumbnail
-import org.localsend.miuix.ui.component.FileThumbnailContent
-import org.localsend.miuix.ui.component.MarkdownText
 import org.localsend.miuix.ui.component.QrCodeImage
 import org.localsend.miuix.ui.component.UPDATE_NOTES_FADE_DP
 import org.localsend.miuix.ui.component.UpdatePrimaryAction
@@ -109,6 +109,11 @@ import org.localsend.miuix.ui.component.updateBrowserUrl
 import org.localsend.miuix.ui.component.updateDialogNotesFold
 import org.localsend.miuix.ui.component.verticalEdgeFade
 import org.localsend.miuix.ui.coui.component.CouiArrowRow
+import org.localsend.miuix.ui.coui.component.CouiIconAction
+import org.localsend.miuix.ui.coui.component.CouiProgressBar
+import org.localsend.miuix.ui.coui.component.FileThumbnail
+import org.localsend.miuix.ui.coui.component.FileThumbnailContent
+import org.localsend.miuix.ui.coui.component.MarkdownText
 import org.localsend.miuix.ui.coui.component.couiMinTouchTarget
 import org.localsend.miuix.ui.coui.component.couiSpotlight
 import org.localsend.miuix.ui.coui.component.couiValueChange
@@ -120,7 +125,6 @@ import org.localsend.miuix.updates.UpdateDownloadState
 import org.localsend.miuix.updates.UpdatePrompt
 import org.localsend.miuix.util.InstallHelper
 import org.localsend.miuix.util.ThumbnailHelper
-import top.yukonga.miuix.kmp.basic.Icon
 import java.io.File
 
 /** coUI 添加内容底部面板（使用库 `BottomSheet`）。 */
@@ -270,18 +274,15 @@ internal fun CouiHistoryDetailDialog(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        BasicText(
+                        Text(
                             text =
                                 if (renderItem.isIncoming) {
                                     stringResource(R.string.history_detail_sender, renderItem.deviceAlias)
                                 } else {
                                     stringResource(R.string.history_detail_receiver, renderItem.deviceAlias)
                                 },
-                            style =
-                                rememberCouiTextStyle(CouiTextKind.ItemTitle).copy(
-                                    color = scheme.onSurface,
-                                    fontWeight = FontWeight.SemiBold,
-                                ),
+                            kind = CouiTextKind.ItemTitle,
+                            color = scheme.onSurface,
                             modifier = Modifier.weight(1f).padding(end = 8.dp),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -333,7 +334,7 @@ internal fun CouiHistoryDetailDialog(
                                 Modifier
                                     .fillMaxWidth()
                                     .heightIn(max = rememberDialogContentMaxHeight(0.3f, 96.dp, 220.dp))
-                                    .verticalScroll(rememberScrollState()),
+                                    .couiVerticalScroll(rememberScrollState()),
                         ) {
                             SelectionContainer {
                                 Text(
@@ -342,9 +343,10 @@ internal fun CouiHistoryDetailDialog(
                                 )
                             }
                         }
-                        Row(
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             CouiDialogPillButton(
                                 text = stringResource(R.string.history_detail_btn_copy_text),
@@ -382,6 +384,7 @@ internal fun CouiHistoryDetailDialog(
                         color = scheme.onSurfaceVariant,
                     )
                     LazyColumn(
+                        overscrollEffect = rememberCouiOverscrollEffect(),
                         modifier =
                             Modifier
                                 .fillMaxWidth()
@@ -407,43 +410,45 @@ internal fun CouiHistoryDetailDialog(
                                                 }
                                             }
                                         },
-                                contentPadding = 12.dp,
+                                contentPadding = 0.dp,
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    FileThumbnailContent(
-                                        name = file.name,
-                                        mimeType = file.mimeType,
-                                        uri = file.uri,
-                                        path = file.path,
-                                        isTextMessage = false,
-                                        stateKey = file.uriString ?: file.name,
-                                        size = 36.dp,
-                                    )
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = file.name,
-                                            kind = CouiTextKind.ItemTitle,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
+                                Item(
+                                    contentPadding = PaddingValues(12.dp),
+                                    iconSize = 36.dp,
+                                    icon = {
+                                        FileThumbnailContent(
+                                            name = file.name,
+                                            mimeType = file.mimeType,
+                                            uri = file.uri,
+                                            path = file.path,
+                                            isTextMessage = false,
+                                            stateKey = file.uriString ?: file.name,
+                                            size = 36.dp,
                                         )
+                                    },
+                                    summary = {
                                         Text(
                                             text = FileItem.formatFileSize(file.size),
                                             kind = CouiTextKind.ItemSummary,
                                             color = scheme.onSurfaceVariant,
                                         )
-                                    }
-                                    if (InstallHelper.isApk(file.name)) {
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        CouiDialogPillButton(
-                                            text = stringResource(R.string.btn_install_apk),
-                                            primary = true,
-                                            onClick = { launchCouiApkInstall(context, file.path, file.uriString) },
-                                        )
-                                    }
+                                    },
+                                    trailing = {
+                                        if (InstallHelper.isApk(file.name)) {
+                                            CouiDialogPillButton(
+                                                text = stringResource(R.string.btn_install_apk),
+                                                primary = true,
+                                                onClick = { launchCouiApkInstall(context, file.path, file.uriString) },
+                                            )
+                                        }
+                                    },
+                                ) {
+                                    Text(
+                                        text = file.name,
+                                        kind = CouiTextKind.ItemTitle,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
                             }
                         }
@@ -451,28 +456,16 @@ internal fun CouiHistoryDetailDialog(
                 }
             }
 
-            Box(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(CouiShape(16.dp))
-                        .background(couiDangerColor().copy(alpha = if (CouiTheme.isDark) 0.16f else 0.10f))
-                        .couiDialogButton {
-                            onDelete(renderItem.id)
-                            onDismissRequest()
-                            Toast.makeText(context, context.getString(R.string.toast_history_item_deleted), Toast.LENGTH_SHORT).show()
-                        }.padding(vertical = 14.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                BasicText(
-                    text = stringResource(R.string.history_detail_btn_delete_record),
-                    style =
-                        rememberCouiTextStyle(CouiTextKind.ItemTitle).copy(
-                            color = couiDangerColor(),
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                )
-            }
+            CouiDialogPillButton(
+                modifier = Modifier.fillMaxWidth(),
+                text = stringResource(R.string.history_detail_btn_delete_record),
+                danger = true,
+                onClick = {
+                    onDelete(renderItem.id)
+                    onDismissRequest()
+                    Toast.makeText(context, context.getString(R.string.toast_history_item_deleted), Toast.LENGTH_SHORT).show()
+                },
+            )
             Spacer(modifier = Modifier.height(4.dp))
         }
     }
@@ -569,13 +562,10 @@ internal fun CouiWebShareDialog(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                BasicText(
+                Text(
                     text = shareUrl,
-                    style =
-                        rememberCouiTextStyle(CouiTextKind.ItemTitle).copy(
-                            color = scheme.accentOnSurface,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
+                    kind = CouiTextKind.ItemTitle,
+                    color = scheme.accentOnSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier =
@@ -585,30 +575,19 @@ internal fun CouiWebShareDialog(
                             .couiDialogButton(compact = true, onClick = copyUrl)
                             .padding(vertical = 8.dp),
                 )
-                Box(
-                    modifier =
-                        Modifier
-                            .clip(CircleShape)
-                            .couiDialogButton(compact = true, onClick = copyUrl)
-                            .couiMinTouchTarget(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = AppIcons.Copy,
-                        contentDescription = stringResource(R.string.webshare_btn_copy_url),
-                        tint = scheme.accentOnSurface,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
+                CouiIconAction(
+                    icon = AppIcons.Copy,
+                    contentDescription = stringResource(R.string.webshare_btn_copy_url),
+                    tint = scheme.accentOnSurface,
+                    onClick = copyUrl,
+                )
             }
 
             if (localIps.size > 1) {
-                Row(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     localIps.forEach { ip ->
                         val label =
@@ -617,7 +596,7 @@ internal fun CouiWebShareDialog(
                                 ip == localIps.first() -> stringResource(R.string.webshare_ip_tag_recommended, ip)
                                 else -> ip
                             }
-                        CouiDialogChip(
+                        CouiSheetFilterChip(
                             text = label,
                             selected = ip == selectedIp,
                             onClick = { selectedIp = ip },
@@ -643,13 +622,10 @@ internal fun CouiWebShareDialog(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        BasicText(
+                        Text(
                             text = stringResource(R.string.webshare_current_shared_count, currentShare.files.size),
-                            style =
-                                rememberCouiTextStyle(CouiTextKind.ItemTitle).copy(
-                                    color = scheme.onSurface,
-                                    fontWeight = FontWeight.SemiBold,
-                                ),
+                            kind = CouiTextKind.ItemTitle,
+                            color = scheme.onSurface,
                         )
                         currentShare.files.take(5).forEach { file ->
                             CouiDialogInfoRow(
@@ -674,43 +650,24 @@ internal fun CouiWebShareDialog(
             }
 
             if (isSharing || selectedFiles.isNotEmpty()) {
-                val actionBg =
-                    if (isSharing) {
-                        couiDangerColor().copy(alpha = if (CouiTheme.isDark) 0.18f else 0.10f)
-                    } else {
-                        scheme.accent
-                    }
-                val actionFg = if (isSharing) couiDangerColor() else scheme.onAccent
-                val actionText =
-                    if (isSharing) {
-                        stringResource(R.string.webshare_btn_stop_share)
-                    } else {
-                        stringResource(R.string.webshare_btn_share_selected, selectedFiles.size)
-                    }
-                Box(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(CouiShape(16.dp))
-                            .background(actionBg)
-                            .couiDialogButton {
-                                if (isSharing) {
-                                    manager.stopShare()
-                                } else {
-                                    manager.startShare(selectedFiles)
-                                }
-                            }.padding(vertical = 14.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    BasicText(
-                        text = actionText,
-                        style =
-                            rememberCouiTextStyle(CouiTextKind.ItemTitle).copy(
-                                color = actionFg,
-                                fontWeight = FontWeight.SemiBold,
-                            ),
-                    )
-                }
+                CouiDialogPillButton(
+                    modifier = Modifier.fillMaxWidth(),
+                    text =
+                        if (isSharing) {
+                            stringResource(R.string.webshare_btn_stop_share)
+                        } else {
+                            stringResource(R.string.webshare_btn_share_selected, selectedFiles.size)
+                        },
+                    primary = !isSharing,
+                    danger = isSharing,
+                    onClick = {
+                        if (isSharing) {
+                            manager.stopShare()
+                        } else {
+                            manager.startShare(selectedFiles)
+                        }
+                    },
+                )
             }
             Spacer(modifier = Modifier.height(4.dp))
         }
@@ -762,9 +719,10 @@ private fun CouiAppIconImage(
 
     val corner = CouiShape(10.dp)
     if (iconBitmap != null) {
-        Image(
+        Icon(
             bitmap = iconBitmap!!,
             contentDescription = null,
+            tint = Color.Unspecified,
             modifier = modifier.clip(corner),
         )
     } else {
@@ -836,12 +794,17 @@ internal fun CouiAppPickerDialog(
         scrollableContent = false,
         leadingButton =
             CouiSheetButton(
-                label = stringResource(R.string.btn_cancel),
+                icon = { Icon(imageVector = AppIcons.Close, contentDescription = stringResource(R.string.btn_cancel)) },
                 onClick = onDismissRequest,
             ),
         trailingButton =
             CouiSheetButton(
-                label = stringResource(R.string.app_picker_btn_add_selected, selectedPackages.size),
+                icon = {
+                    Icon(
+                        imageVector = AppIcons.Check,
+                        contentDescription = stringResource(R.string.app_picker_btn_add_selected, selectedPackages.size),
+                    )
+                },
                 enabled = selectedPackages.isNotEmpty(),
                 onClick = {
                     val selectedApps = allApps.filter { selectedPackages.contains(it.packageName) }
@@ -851,107 +814,94 @@ internal fun CouiAppPickerDialog(
             ),
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            CouiDialogTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
+            var searchExpanded by remember { mutableStateOf(searchQuery.isNotEmpty()) }
+            SearchBar(
+                modifier = Modifier.fillMaxWidth(),
+                state = rememberCouiSearchBarState(expanded = searchExpanded),
+                query = searchQuery,
+                onQueryChange = { searchQuery = it },
+                onExpandedChange =
+                    couiValueChange { expanded ->
+                        searchExpanded = expanded
+                        if (!expanded) searchQuery = ""
+                    },
                 placeholder = stringResource(R.string.app_picker_search_label),
-                singleLine = true,
-                clearContentDescription = stringResource(R.string.btn_clear),
+                cancelText = stringResource(R.string.btn_cancel),
+                clearDescription = stringResource(R.string.btn_clear),
+                backdrop = rememberCouiSheetSurfaceBackdrop(),
             )
 
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
+                val systemAppsSource = remember { MutableInteractionSource() }
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
+                    modifier =
+                        Modifier
+                            .weight(1f)
+                            .clip(CouiShape(8.dp))
+                            .couiSpotlight(compact = true)
+                            .couiButtonFeedback(CouiTheme.isDark, systemAppsSource)
+                            .toggleable(
+                                value = showSystemApps,
+                                interactionSource = systemAppsSource,
+                                indication = null,
+                                role = Role.Checkbox,
+                                onValueChange = couiValueChange { showSystemApps = it },
+                            ).couiMinTouchTarget(),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier =
-                            Modifier
-                                .clip(CouiShape(8.dp))
-                                .couiSpotlight(compact = true)
-                                .couiMinTouchTarget()
-                                .toggleable(
-                                    value = showSystemApps,
-                                    role = Role.Checkbox,
-                                    onValueChange = couiValueChange { showSystemApps = it },
-                                ).padding(end = 6.dp),
-                    ) {
-                        Checkbox(checked = showSystemApps)
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = stringResource(R.string.app_picker_show_system_apps),
-                            kind = CouiTextKind.ItemSummary,
-                            color = scheme.onSurfaceVariant,
-                        )
-                    }
-
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = stringResource(R.string.app_picker_selected_count, selectedPackages.size, filteredApps.size),
-                            kind = CouiTextKind.ItemSummary,
-                            color = scheme.onSurfaceVariant,
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        BasicText(
-                            text = if (isRefreshing) stringResource(R.string.app_picker_refreshing) else stringResource(R.string.btn_refresh),
-                            style =
-                                rememberCouiTextStyle(CouiTextKind.ItemSummary).copy(
-                                    color = if (isRefreshing) scheme.onSurfaceVariant else scheme.accentOnSurface,
-                                    fontWeight = FontWeight.Medium,
-                                ),
-                            modifier =
-                                Modifier
-                                    .clip(CouiShape(8.dp))
-                                    .couiDialogButton(enabled = !isRefreshing, compact = true) {
-                                        coroutineScope.launch {
-                                            isRefreshing = true
-                                            allApps = manager.getInstalledApps(forceRefresh = true)
-                                            isRefreshing = false
-                                        }
-                                    }.padding(horizontal = 8.dp, vertical = 10.dp),
-                        )
-                    }
+                    Checkbox(checked = showSystemApps)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.app_picker_show_system_apps),
+                        kind = CouiTextKind.ItemSummary,
+                        color = scheme.onSurfaceVariant,
+                    )
                 }
-
+                CouiIconAction(
+                    icon = AppIcons.Refresh,
+                    contentDescription = stringResource(if (isRefreshing) R.string.app_picker_refreshing else R.string.btn_refresh),
+                    tint = if (isRefreshing) scheme.onSurfaceVariant else scheme.accentOnSurface,
+                    enabled = !isRefreshing,
+                    onClick = {
+                        coroutineScope.launch {
+                            isRefreshing = true
+                            allApps = manager.getInstalledApps(forceRefresh = true)
+                            isRefreshing = false
+                        }
+                    },
+                )
+            }
+            FlowRow(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.app_picker_selected_count, selectedPackages.size, filteredApps.size),
+                    kind = CouiTextKind.ItemSummary,
+                    color = scheme.onSurfaceVariant,
+                )
                 if (filteredApps.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
-                    ) {
-                        val selectAllLabel =
-                            when {
-                                searchQuery.isNotBlank() && isAllFilteredSelected -> stringResource(R.string.app_picker_deselect_all_filtered, filteredApps.size)
-                                searchQuery.isNotBlank() && !isAllFilteredSelected -> stringResource(R.string.app_picker_select_all_filtered, filteredApps.size)
-                                isAllFilteredSelected -> stringResource(R.string.app_picker_deselect_all)
-                                else -> stringResource(R.string.app_picker_select_all)
+                    val selectAllLabel =
+                        when {
+                            searchQuery.isNotBlank() && isAllFilteredSelected -> stringResource(R.string.app_picker_deselect_all_filtered, filteredApps.size)
+                            searchQuery.isNotBlank() && !isAllFilteredSelected -> stringResource(R.string.app_picker_select_all_filtered, filteredApps.size)
+                            isAllFilteredSelected -> stringResource(R.string.app_picker_deselect_all)
+                            else -> stringResource(R.string.app_picker_select_all)
+                        }
+                    CouiDialogTextButton(text = selectAllLabel) {
+                        selectedPackages =
+                            if (isAllFilteredSelected) {
+                                selectedPackages - filteredApps.map { it.packageName }.toSet()
+                            } else {
+                                selectedPackages + filteredApps.map { it.packageName }
                             }
-                        BasicText(
-                            text = selectAllLabel,
-                            style =
-                                rememberCouiTextStyle(CouiTextKind.ItemSummary).copy(
-                                    color = scheme.accentOnSurface,
-                                    fontWeight = FontWeight.Medium,
-                                ),
-                            modifier =
-                                Modifier
-                                    .clip(CouiShape(8.dp))
-                                    .couiDialogButton(compact = true) {
-                                        selectedPackages =
-                                            if (isAllFilteredSelected) {
-                                                selectedPackages - filteredApps.map { it.packageName }.toSet()
-                                            } else {
-                                                selectedPackages + filteredApps.map { it.packageName }
-                                            }
-                                    }.padding(horizontal = 8.dp, vertical = 8.dp),
-                        )
                     }
                 }
             }
@@ -989,10 +939,12 @@ internal fun CouiAppPickerDialog(
                 }
             } else {
                 LazyColumn(
+                    overscrollEffect = rememberCouiOverscrollEffect(),
                     modifier =
                         Modifier
                             .fillMaxWidth()
-                            .weight(1f),
+                            .weight(1f)
+                            .padding(horizontal = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     items(
@@ -1023,42 +975,19 @@ internal fun CouiAppPickerDialog(
                                                     }
                                             },
                                     ),
-                            contentPadding = 12.dp,
+                            contentPadding = 0.dp,
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Checkbox(checked = isSelected)
-                                Spacer(modifier = Modifier.width(10.dp))
-                                CouiAppIconImage(
-                                    packageName = app.packageName,
-                                    modifier = Modifier.size(38.dp),
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        BasicText(
-                                            text = app.label,
-                                            style =
-                                                rememberCouiTextStyle(CouiTextKind.ItemTitle).copy(
-                                                    color = scheme.onSurface,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                ),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = false),
-                                        )
-                                        if (app.isSystemApp) {
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(
-                                                text = stringResource(R.string.app_picker_system_tag),
-                                                kind = CouiTextKind.ItemSummary,
-                                                color = scheme.accentOnSurface,
-                                            )
-                                        }
-                                    }
-                                    Spacer(modifier = Modifier.height(2.dp))
+                            Item(
+                                contentPadding = PaddingValues(12.dp),
+                                iconSize = 38.dp,
+                                icon = {
+                                    CouiAppIconImage(
+                                        packageName = app.packageName,
+                                        modifier = Modifier.size(38.dp),
+                                    )
+                                },
+                                trailing = { Checkbox(checked = isSelected) },
+                                summary = {
                                     Text(
                                         text = "${app.packageName} · v${app.versionName} · ${FileItem.formatFileSize(app.apkSize)}",
                                         kind = CouiTextKind.ItemSummary,
@@ -1066,6 +995,25 @@ internal fun CouiAppPickerDialog(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
+                                },
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = app.label,
+                                        kind = CouiTextKind.ItemTitle,
+                                        color = scheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    if (app.isSystemApp) {
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = stringResource(R.string.app_picker_system_tag),
+                                            kind = CouiTextKind.ItemSummary,
+                                            color = scheme.accentOnSurface,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1179,7 +1127,7 @@ private fun CouiUpdateDialog(
                             top = scrollState.canScrollBackward,
                             bottom = scrollState.canScrollForward,
                             fade = UPDATE_NOTES_FADE_DP.dp,
-                        ).verticalScroll(scrollState)
+                        ).couiVerticalScroll(scrollState)
                         .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -1191,18 +1139,11 @@ private fun CouiUpdateDialog(
                             color = scheme.onSurfaceVariant,
                         )
                     }
-                    CouiDialogProgressBar(progress = plan.progressFraction ?: 0f)
+                    CouiProgressBar(progress = plan.progressFraction ?: 0f)
                 }
 
                 if (downloadState is UpdateDownloadState.Failed) {
-                    BasicText(
-                        text = downloadState.message,
-                        style =
-                            rememberCouiTextStyle(CouiTextKind.ItemSummary).copy(
-                                color = couiDangerColor(),
-                                fontWeight = FontWeight.Medium,
-                            ),
-                    )
+                    Text(text = downloadState.message, kind = CouiTextKind.ItemSummary, color = couiDangerColor())
                 }
 
                 if (plan.hasNotes) {
@@ -1212,23 +1153,14 @@ private fun CouiUpdateDialog(
                         baseFontSize = 13,
                     )
                     if (notes.hasMore) {
-                        BasicText(
+                        CouiDialogTextButton(
                             text =
                                 if (expanded) {
                                     stringResource(R.string.update_dialog_notes_collapse)
                                 } else {
                                     stringResource(R.string.update_dialog_notes_expand, notes.hiddenLines)
                                 },
-                            style =
-                                rememberCouiTextStyle(CouiTextKind.ItemSummary).copy(
-                                    color = scheme.accentOnSurface,
-                                    fontWeight = FontWeight.Medium,
-                                ),
-                            modifier =
-                                Modifier
-                                    .clip(CouiShape(8.dp))
-                                    .couiDialogButton(compact = true) { expanded = !expanded }
-                                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                            onClick = { expanded = !expanded },
                         )
                     }
                 } else {
@@ -1242,28 +1174,26 @@ private fun CouiUpdateDialog(
         }
 
         if (plan.showBrowserFallback || plan.showCancelDownload || (plan.showIgnore && onIgnore != null)) {
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (plan.showBrowserFallback) {
                     CouiDialogChip(
                         text = stringResource(R.string.update_dialog_btn_browser),
-                        selected = false,
                         onClick = { onOpenBrowser(updateBrowserUrl(releaseInfo)) },
                     )
                 }
                 if (plan.showCancelDownload) {
                     CouiDialogChip(
                         text = stringResource(R.string.update_dialog_btn_cancel_download),
-                        selected = false,
                         onClick = onCancelDownload,
                     )
                 }
                 if (plan.showIgnore && onIgnore != null) {
                     CouiDialogChip(
                         text = stringResource(R.string.update_dialog_ignore_version),
-                        selected = false,
                         onClick = { onIgnore(releaseInfo.latestVersion) },
                     )
                 }
@@ -1348,43 +1278,25 @@ internal fun CouiFilePreviewDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    Box(
-                        modifier =
-                            Modifier
-                                .clip(CircleShape)
-                                .couiDialogButton(enabled = safeIndex > 0, compact = true) {
-                                    if (safeIndex > 0) currentIndex = safeIndex - 1
-                                }.couiMinTouchTarget(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = AppIcons.Previous,
-                            contentDescription = stringResource(R.string.preview_action_prev),
-                            tint = if (safeIndex > 0) scheme.accentOnSurface else scheme.onSurfaceVariant.copy(alpha = 0.35f),
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
+                    CouiIconAction(
+                        icon = AppIcons.Previous,
+                        contentDescription = stringResource(R.string.preview_action_prev),
+                        tint = if (safeIndex > 0) scheme.accentOnSurface else scheme.onSurfaceVariant.copy(alpha = 0.35f),
+                        enabled = safeIndex > 0,
+                        onClick = { if (safeIndex > 0) currentIndex = safeIndex - 1 },
+                    )
                     Text(
                         text = "${safeIndex + 1} / ${renderFiles.size}",
                         kind = CouiTextKind.ItemSummary,
                         color = scheme.onSurface,
                     )
-                    Box(
-                        modifier =
-                            Modifier
-                                .clip(CircleShape)
-                                .couiDialogButton(enabled = safeIndex < renderFiles.size - 1, compact = true) {
-                                    if (safeIndex < renderFiles.size - 1) currentIndex = safeIndex + 1
-                                }.couiMinTouchTarget(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = AppIcons.Next,
-                            contentDescription = stringResource(R.string.preview_action_next),
-                            tint = if (safeIndex < renderFiles.size - 1) scheme.accentOnSurface else scheme.onSurfaceVariant.copy(alpha = 0.35f),
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
+                    CouiIconAction(
+                        icon = AppIcons.Next,
+                        contentDescription = stringResource(R.string.preview_action_next),
+                        tint = if (safeIndex < renderFiles.size - 1) scheme.accentOnSurface else scheme.onSurfaceVariant.copy(alpha = 0.35f),
+                        enabled = safeIndex < renderFiles.size - 1,
+                        onClick = { if (safeIndex < renderFiles.size - 1) currentIndex = safeIndex + 1 },
+                    )
                 }
                 Text(
                     text = file.formattedSize,
@@ -1405,7 +1317,7 @@ internal fun CouiFilePreviewDialog(
                         Modifier
                             .fillMaxWidth()
                             .heightIn(max = rememberDialogContentMaxHeight(0.35f, 100.dp, 260.dp))
-                            .verticalScroll(rememberScrollState()),
+                            .couiVerticalScroll(rememberScrollState()),
                 ) {
                     SelectionContainer {
                         Text(
@@ -1543,7 +1455,7 @@ internal fun CouiFilePreviewDialog(
                                 .clip(CouiShape(10.dp))
                                 .border(width = if (isSelected) 2.dp else 1.dp, color = borderColor, shape = CouiShape(10.dp))
                                 .couiDialogButton(enabled = !isSelected, compact = true) { currentIndex = index }
-                                .padding(3.dp),
+                                .couiMinTouchTarget(),
                     ) {
                         FileThumbnail(file = item, size = 40.dp)
                     }

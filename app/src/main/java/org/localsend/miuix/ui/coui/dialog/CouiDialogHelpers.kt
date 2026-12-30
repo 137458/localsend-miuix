@@ -1,43 +1,44 @@
 package org.localsend.miuix.ui.coui.dialog
 
+import android.os.Build
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.itos.coui.button.Button
+import com.itos.coui.button.CouiButtonDefaults
+import com.itos.coui.button.CouiButtonStyle
+import com.itos.coui.chip.Chip
+import com.itos.coui.chip.ChipTab
+import com.itos.coui.chip.CouiChipDefaults
 import com.itos.coui.dialog.CouiDialogAction
 import com.itos.coui.dialog.CouiDialogActionColors
 import com.itos.coui.dialog.CouiDialogDefaults
@@ -50,17 +51,18 @@ import com.itos.coui.shape.CouiShape
 import com.itos.coui.sheet.BottomSheet
 import com.itos.coui.sheet.CouiSheetButton
 import com.itos.coui.sheet.CouiSheetDefaults
+import com.itos.coui.sheet.rememberCouiSheetSurfaceBackdrop
 import com.itos.coui.text.CouiTextKind
 import com.itos.coui.text.Text
-import com.itos.coui.text.rememberCouiTextStyle
+import com.itos.coui.textfield.UnderlinedTextField
 import com.itos.coui.theme.CouiTheme
 import org.localsend.miuix.ui.component.AppIcons
+import org.localsend.miuix.ui.coui.component.CouiIconAction
 import org.localsend.miuix.ui.coui.component.couiClick
-import org.localsend.miuix.ui.coui.component.couiMinTouchTarget
 import org.localsend.miuix.ui.coui.component.couiSelection
 import org.localsend.miuix.ui.coui.component.couiSpotlight
+import org.localsend.miuix.ui.coui.component.rememberCouiFloatingRendererOrNull
 import org.localsend.miuix.ui.coui.theme.couiDangerColor
-import top.yukonga.miuix.kmp.basic.Icon
 
 /**
  * 标记窗口根是否已挂入 `ProvideCouiMenuBackdrop`：库的 `LocalCouiMenuBackdrop` 为 `internal`，
@@ -254,9 +256,11 @@ internal fun CouiDialogInfoRow(
     ) {
         Text(
             text = label,
+            modifier = Modifier.weight(1f),
             kind = CouiTextKind.ItemSummary,
             color = CouiTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
         Spacer(modifier = Modifier.width(12.dp))
         Text(
@@ -269,50 +273,74 @@ internal fun CouiDialogInfoRow(
     }
 }
 
-/** coUI 弹窗内筛选/快速选择胶囊标签。 */
+/** 面板内单选标签从面板底图取样；普通弹窗没有独立的面板采样源。 */
 @Composable
-internal fun CouiDialogChip(
+internal fun CouiSheetFilterChip(
     text: String,
     selected: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
-    val scheme = CouiTheme.colorScheme
-    val source = remember { MutableInteractionSource() }
-    val bgColor =
-        if (selected) {
-            scheme.accentOnSurface.copy(alpha = if (CouiTheme.isDark) 0.22f else 0.12f)
-        } else {
-            scheme.onSurface.copy(alpha = if (CouiTheme.isDark) 0.08f else 0.05f)
-        }
-    val textColor = if (selected) scheme.accentOnSurface else scheme.onSurface
-    Box(
-        modifier =
-            modifier
-                .clip(CouiCapsuleShape)
-                .background(bgColor)
-                .couiSpotlight(compact = true)
-                .couiButtonFeedback(CouiTheme.isDark, source)
-                .clickable(
-                    interactionSource = source,
-                    indication = null,
-                    role = Role.Button,
-                    onClick = couiSelection(onClick),
-                ).defaultMinSize(minHeight = 34.dp)
-                .padding(horizontal = 12.dp, vertical = 7.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = text,
-            kind = CouiTextKind.ItemSummary,
-            color = textColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+    val renderer = rememberCouiFloatingRendererOrNull()
+    if (Build.VERSION.SDK_INT >= 34 && renderer != null) {
+        val accent = CouiTheme.colorScheme.accentOnSurface
+        ChipTab(
+            selected = selected,
+            onClick = couiSelection(onClick),
+            label = text,
+            backdrop = rememberCouiSheetSurfaceBackdrop(),
+            renderer = renderer,
+            selectedColor = accent.copy(alpha = if (CouiTheme.isDark) 0.22f else 0.12f),
+            selectedContentColor = accent,
         )
+    } else {
+        CouiDialogChip(text = text, selected = selected, onClick = onClick)
     }
 }
 
-/** coUI 弹窗内辅助胶囊动作按钮（用于卡内复制、安装 APK 等次级或嵌入式动作）。 */
+/** 筛选与快速操作标签。只有筛选项向读屏服务声明选中态。 */
+@Composable
+internal fun CouiDialogChip(
+    text: String,
+    selected: Boolean? = null,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val defaults = CouiChipDefaults.colors()
+    val accent = CouiTheme.colorScheme.accentOnSurface
+    Chip(
+        modifier =
+            modifier
+                .semantics { if (selected != null) this.selected = selected }
+                .clip(CouiCapsuleShape)
+                .couiSpotlight(compact = true),
+        onClick = if (selected == null) couiClick(onClick) else couiSelection(onClick),
+        colors =
+            if (selected == true) {
+                defaults.copy(container = accent.copy(alpha = if (CouiTheme.isDark) 0.22f else 0.12f), content = accent)
+            } else {
+                defaults
+            },
+    ) {
+        Text(text = text, kind = CouiTextKind.Chip)
+    }
+}
+
+@Composable
+internal fun CouiDialogTextButton(
+    text: String,
+    onClick: () -> Unit,
+) {
+    Button(
+        modifier = Modifier.heightIn(min = 48.dp),
+        style = CouiButtonStyle.Transparent,
+        contentPadding = PaddingValues(horizontal = 8.dp),
+        onClick = couiClick(onClick),
+    ) {
+        Text(text = text, kind = CouiTextKind.ItemValue, color = CouiTheme.colorScheme.accentOnSurface)
+    }
+}
+
+/** 面板只采样库提供的底图，避免将按钮自身录入背景。 */
 @Composable
 internal fun CouiDialogPillButton(
     text: String,
@@ -320,51 +348,31 @@ internal fun CouiDialogPillButton(
     modifier: Modifier = Modifier,
     primary: Boolean = false,
     danger: Boolean = false,
-    enabled: Boolean = true,
 ) {
-    val scheme = CouiTheme.colorScheme
-    val bgColor =
+    val colors =
         when {
-            !enabled -> scheme.onSurface.copy(alpha = 0.06f)
-            danger -> couiDangerColor().copy(alpha = if (CouiTheme.isDark) 0.18f else 0.10f)
-            primary -> scheme.accent
-            else -> scheme.onSurface.copy(alpha = if (CouiTheme.isDark) 0.10f else 0.06f)
+            danger -> CouiButtonDefaults.secondaryColors().copy(content = couiDangerColor())
+            primary -> CouiButtonDefaults.primaryColors()
+            else -> CouiButtonDefaults.secondaryColors()
         }
-    val textColor =
-        when {
-            !enabled -> scheme.onSurfaceVariant.copy(alpha = 0.5f)
-            danger -> couiDangerColor()
-            primary -> scheme.onAccent
-            else -> scheme.onSurface
-        }
-    Box(
-        modifier =
-            modifier
-                .clip(CouiCapsuleShape)
-                .background(bgColor)
-                .couiDialogButton(enabled = enabled, compact = true, onClick = onClick)
-                .defaultMinSize(minWidth = 64.dp, minHeight = 36.dp)
-                .padding(horizontal = 14.dp, vertical = 8.dp),
-        contentAlignment = Alignment.Center,
+    Button(
+        modifier = modifier.heightIn(min = 48.dp),
+        onClick = couiClick(onClick),
+        backdrop = if (Build.VERSION.SDK_INT >= 34) rememberCouiSheetSurfaceBackdrop() else null,
+        style = if (primary) CouiButtonStyle.Primary else CouiButtonStyle.Secondary,
+        colors = colors,
+        contentPadding = PaddingValues(horizontal = 14.dp),
     ) {
-        Text(
-            text = text,
-            kind = CouiTextKind.ItemSummary,
-            color = textColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Text(text = text, kind = CouiTextKind.Button)
     }
 }
 
-/**
- * coUI 弹窗文本输入域：支持 `KeyboardOptions`、多行输入与字符长度限制，
- * 填补库 `InputDialog` 无法定制键盘及多行域的缺口，同时视觉完全贴合 coUI 主题色与圆角。
- */
+/** 使用库输入框承载数字键盘和多行输入。清空动作独立于键盘退格，避免逐字震动。 */
 @Composable
 internal fun CouiDialogTextField(
     value: String,
     onValueChange: (String) -> Unit,
+    clearContentDescription: String,
     label: String? = null,
     placeholder: String? = null,
     modifier: Modifier = Modifier,
@@ -373,121 +381,37 @@ internal fun CouiDialogTextField(
     minLines: Int = 1,
     maxLines: Int = 1,
     maxLength: Int? = null,
-    clearContentDescription: String? = null,
 ) {
-    val scheme = CouiTheme.colorScheme
-    val dark = CouiTheme.isDark
-    var focused by remember { mutableStateOf(false) }
-    val containerColor = scheme.onSurface.copy(alpha = if (dark) 0.09f else 0.05f)
-    val borderColor = if (focused) scheme.accentOnSurface else scheme.outlineVariant.copy(alpha = 0.22f)
-    val fieldShape = RoundedCornerShape(14.dp)
-
-    Column(
+    UnderlinedTextField(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        if (!label.isNullOrEmpty()) {
-            Text(
-                text = label,
-                kind = CouiTextKind.ItemSummary,
-                color = if (focused) scheme.accentOnSurface else scheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .then(if (singleLine) Modifier.defaultMinSize(minHeight = 50.dp) else Modifier)
-                    .clip(fieldShape)
-                    .background(containerColor)
-                    .border(width = if (focused) 1.5.dp else 1.dp, color = borderColor, shape = fieldShape)
-                    .padding(
-                        start = 14.dp,
-                        end = if (value.isNotEmpty() && singleLine) 4.dp else 14.dp,
-                        top = if (singleLine) 4.dp else 12.dp,
-                        bottom = if (singleLine) 4.dp else 12.dp,
-                    ),
-            verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
-        ) {
-            Box(modifier = Modifier.weight(1f)) {
-                if (value.isEmpty() && !placeholder.isNullOrEmpty()) {
-                    Text(
-                        text = placeholder,
-                        kind = CouiTextKind.ItemTitle,
-                        color = scheme.onSurfaceVariant.copy(alpha = 0.6f),
-                        maxLines = if (singleLine) 1 else 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                BasicTextField(
-                    value = value,
-                    onValueChange = { next ->
-                        if (maxLength == null || next.length <= maxLength) {
-                            onValueChange(next)
+        value = value,
+        onValueChange = { next ->
+            if (maxLength == null || next.length <= maxLength) {
+                onValueChange(next)
+            }
+        },
+        title = label,
+        placeholder = placeholder,
+        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+        minLines = minLines,
+        maxLines = maxLines,
+        clearable = false,
+        trailing =
+            if (singleLine) {
+                {
+                    Box(Modifier.size(48.dp)) {
+                        if (value.isNotEmpty()) {
+                            CouiIconAction(
+                                icon = AppIcons.Close,
+                                contentDescription = clearContentDescription,
+                                tint = CouiTheme.colorScheme.onSurfaceVariant,
+                                onClick = { onValueChange("") },
+                            )
                         }
-                    },
-                    textStyle =
-                        rememberCouiTextStyle(CouiTextKind.ItemTitle).copy(
-                            color = scheme.onSurface,
-                            fontWeight = FontWeight.Normal,
-                        ),
-                    singleLine = singleLine,
-                    minLines = minLines,
-                    maxLines = maxLines,
-                    keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-                    cursorBrush = SolidColor(scheme.accentOnSurface),
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .onFocusChanged { focused = it.isFocused },
-                )
-            }
-            if (value.isNotEmpty() && singleLine) {
-                Box(
-                    modifier =
-                        Modifier
-                            .clip(CouiCapsuleShape)
-                            .couiDialogButton(compact = true) { onValueChange("") }
-                            .couiMinTouchTarget(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = AppIcons.Close,
-                        contentDescription = clearContentDescription,
-                        tint = scheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
-                    )
+                    }
                 }
-            }
-        }
-    }
-}
-
-/** coUI 风格的细长胶囊线性进度条（库无原生线性进度指示器时替代 Miuix LinearProgressIndicator）。 */
-@Composable
-internal fun CouiDialogProgressBar(
-    progress: Float,
-    modifier: Modifier = Modifier,
-) {
-    val scheme = CouiTheme.colorScheme
-    val clamped = progress.coerceIn(0f, 1f)
-    Box(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .height(6.dp)
-                .clip(CouiCapsuleShape)
-                .background(scheme.onSurface.copy(alpha = if (CouiTheme.isDark) 0.12f else 0.08f)),
-    ) {
-        Box(
-            modifier =
-                Modifier
-                    .fillMaxWidth(clamped)
-                    .height(6.dp)
-                    .clip(CouiCapsuleShape)
-                    .background(scheme.accent),
-        )
-    }
+            } else {
+                null
+            },
+    )
 }
