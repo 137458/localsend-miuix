@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -22,7 +21,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,9 +37,10 @@ import androidx.compose.ui.unit.dp
 import com.itos.coui.checkbox.Checkbox
 import com.itos.coui.dialog.CouiDialogAction
 import com.itos.coui.dialog.CouiDialogActionStyle
-import com.itos.coui.dialog.CouiDialogDefaults
-import com.itos.coui.dialog.Dialog
 import com.itos.coui.effect.couiButtonFeedback
+import com.itos.coui.layout.Item
+import com.itos.coui.scroll.couiVerticalScroll
+import com.itos.coui.scroll.rememberCouiOverscrollEffect
 import com.itos.coui.shape.CouiShape
 import com.itos.coui.text.CouiTextKind
 import com.itos.coui.text.Text
@@ -49,9 +48,9 @@ import com.itos.coui.theme.CouiTheme
 import org.localsend.miuix.R
 import org.localsend.miuix.model.FileItem
 import org.localsend.miuix.model.TransferSession
-import org.localsend.miuix.ui.component.FileThumbnail
 import org.localsend.miuix.ui.component.detectWebUrlInText
 import org.localsend.miuix.ui.component.rememberDialogContentMaxHeight
+import org.localsend.miuix.ui.coui.component.FileThumbnail
 import org.localsend.miuix.ui.coui.component.couiClick
 import org.localsend.miuix.ui.coui.component.couiMinTouchTarget
 import org.localsend.miuix.ui.coui.component.couiSpotlight
@@ -61,16 +60,7 @@ import org.localsend.miuix.ui.coui.component.couiValueChange
  * 传入传输请求弹窗的 coUI 版本：标题与来源设备走库的 title/message 槽，
  * 文本预览与文件多选放进 content 槽，动作区由库排版。
  *
- * 库的 Dialog 只把 title/message 当两个短文本槽（Dialog.kt:78-92），其余内容全部由
- * content 槽承载，所以文件多选、全选开关与文本预览这些都放在 content 里，而不是塞进 message。
- * [session] 用 visible 传递而不是在外面套 if：库只在 visible 非空时保留退场窗口（Dialog.kt:48-49），
- * 调用必须始终留在组合中，否则退场动画会退化成窗口直接消失。
- *
- * 动作语义与原 Miuix 实现逐项对齐：
- * - 文本消息：确认 = 复制并接收（onAcceptAndCopy），拒绝 = dismissAction，URL 另在 content 内给一行；
- * - 文件请求：确认 = 按选中集合接收（空集时禁用），拒绝 = dismissAction。
- * 拒绝用 Secondary 而不是 neutralAction：库的 neutralAction 恒渲染成破坏性色（Dialog.kt:167），
- * 而 Secondary 没有主题配色工厂，因此这里保持库的默认灰，不额外染红。
+ * [session] 置空时仍保留上一次的正文，让弹窗完成退场动画。
  */
 @Composable
 internal fun CouiIncomingTransferDialog(
@@ -88,11 +78,12 @@ internal fun CouiIncomingTransferDialog(
     var selectedFileIds by remember(renderSession?.sessionId) {
         mutableStateOf(renderSession?.files?.map { it.id }?.toSet() ?: emptySet())
     }
-    val placement = rememberCouiDialogPlacement()
-    val material = rememberCouiDialogMaterial()
     val isTextMessage = renderSession?.isTextMessage == true
 
-    Dialog(
+    CouiContentDialog(
+        show = session != null,
+        title = if (isTextMessage) stringResource(R.string.dialog_incoming_text_title) else stringResource(R.string.dialog_incoming_files_title),
+        message = renderSession?.let { stringResource(R.string.dialog_incoming_from_device, it.device.alias, it.device.ip) },
         // 关闭弹窗（点击外部或返回键）只是收起提示，不等于拒绝：请求仍由系统保持待处理，
         // 接收页卡片上的“接收”按钮与通知栏操作都还能继续处理，只有超时或用户显式拒绝才回 403。
         onDismissRequest = onDismiss,
@@ -100,43 +91,31 @@ internal fun CouiIncomingTransferDialog(
             if (isTextMessage) {
                 CouiDialogAction(
                     text = stringResource(R.string.btn_copy),
-                    onClick = couiClick(onAcceptAndCopy),
+                    onClick = onAcceptAndCopy,
                     style = CouiDialogActionStyle.Primary,
                 )
             } else {
                 CouiDialogAction(
                     text = stringResource(R.string.btn_accept),
-                    onClick = couiClick { onAccept(selectedFileIds) },
+                    onClick = { onAccept(selectedFileIds) },
                     enabled = selectedFileIds.isNotEmpty(),
                     style = CouiDialogActionStyle.Primary,
                 )
             },
-        title = if (isTextMessage) stringResource(R.string.dialog_incoming_text_title) else stringResource(R.string.dialog_incoming_files_title),
-        message = renderSession?.let { stringResource(R.string.dialog_incoming_from_device, it.device.alias, it.device.ip) },
-        dismissAction = CouiDialogAction(text = stringResource(R.string.btn_decline), onClick = couiClick(onDecline)),
-        placement = placement,
-        material = material,
-        visible = session != null,
+        dismissAction = CouiDialogAction(text = stringResource(R.string.btn_decline), onClick = onDecline),
     ) {
         if (renderSession != null) {
-            // content 槽位于库自带的纵向滚动区内，四周留白要与 title/message 的 contentPadding 对齐；
-            // 因此这里只补水平内边距，纵向间距交给 Column 的 spacedBy。
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = CouiDialogDefaults.contentPadding),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                if (renderSession.isTextMessage) {
-                    CouiIncomingTextBody(
-                        session = renderSession,
-                        onOpenUrl = { onAccept(null) },
-                    )
-                } else {
-                    CouiIncomingFileSelection(
-                        session = renderSession,
-                        selectedFileIds = selectedFileIds,
-                        onSelectedFileIdsChange = { selectedFileIds = it },
-                    )
-                }
+            if (renderSession.isTextMessage) {
+                CouiIncomingTextBody(
+                    session = renderSession,
+                    onOpenUrl = { onAccept(null) },
+                )
+            } else {
+                CouiIncomingFileSelection(
+                    session = renderSession,
+                    selectedFileIds = selectedFileIds,
+                    onSelectedFileIdsChange = { selectedFileIds = it },
+                )
             }
         }
     }
@@ -171,7 +150,7 @@ private fun CouiIncomingTextBody(
                 Modifier
                     .fillMaxWidth()
                     .heightIn(max = rememberDialogContentMaxHeight(0.3f, 100.dp, 240.dp))
-                    .verticalScroll(rememberScrollState()),
+                    .couiVerticalScroll(rememberScrollState()),
         ) {
             Text(text = previewText, kind = CouiTextKind.ItemTitle)
         }
@@ -194,25 +173,22 @@ private fun CouiOpenUrlRow(
     onClick: () -> Unit,
 ) {
     val context = LocalContext.current
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = 48.dp)
-                .clip(CouiShape(12.dp))
-                .couiDialogButton {
-                    try {
-                        val intent =
-                            Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            }
-                        context.startActivity(intent)
-                    } catch (e: Exception) {
-                        Toast.makeText(context, context.getString(R.string.toast_cannot_open_link), Toast.LENGTH_SHORT).show()
-                    }
-                    onClick()
-                }.padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    Item(
+        modifier = Modifier.clip(CouiShape(12.dp)).couiSpotlight(),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+        onClick =
+            couiClick {
+                try {
+                    val intent =
+                        Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                    context.startActivity(intent)
+                } catch (e: Exception) {
+                    Toast.makeText(context, context.getString(R.string.toast_cannot_open_link), Toast.LENGTH_SHORT).show()
+                }
+                onClick()
+            },
     ) {
         Text(
             text = stringResource(R.string.btn_open_link),
@@ -270,6 +246,7 @@ private fun CouiIncomingFileSelection(
     ) {
         // 列表必须限高：content 槽所在的滚动容器会给出无界高度，LazyColumn 拿到无界约束会直接抛异常。
         LazyColumn(
+            overscrollEffect = rememberCouiOverscrollEffect(),
             modifier =
                 Modifier
                     .fillMaxWidth()
@@ -349,48 +326,48 @@ private fun CouiIncomingFileRow(
     selectable: Boolean,
     onToggle: () -> Unit,
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    Row(
-        modifier =
+    val selection =
+        if (selectable) {
+            val source = remember { MutableInteractionSource() }
             Modifier
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = 48.dp)
-                .clip(CouiShape(8.dp))
-                .couiSpotlight(enabled = selectable)
-                .couiButtonFeedback(
-                    dark = CouiTheme.isDark,
-                    interactionSource = interactionSource,
-                    enabled = selectable,
-                    list = true,
-                ).toggleable(
+                .couiSpotlight()
+                .couiButtonFeedback(CouiTheme.isDark, source, list = true)
+                .toggleable(
                     value = checked,
-                    interactionSource = interactionSource,
+                    interactionSource = source,
                     indication = null,
-                    enabled = selectable,
                     role = Role.Checkbox,
                     onValueChange = couiValueChange { onToggle() },
-                ).padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (selectable) {
-            Checkbox(checked = checked)
-            Spacer(modifier = Modifier.width(8.dp))
+                )
+        } else {
+            Modifier
         }
-        FileThumbnail(file = file, size = 28.dp)
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-            text = file.name,
-            kind = CouiTextKind.ItemTitle,
-            modifier = Modifier.weight(1f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(modifier = Modifier.width(6.dp))
-        Text(
-            text = file.formattedSize,
-            kind = CouiTextKind.ItemSummary,
-            color = CouiTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-        )
+    Item(
+        modifier = Modifier.clip(CouiShape(8.dp)).then(selection),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        trailing = {
+            Text(
+                modifier = Modifier.padding(start = 6.dp),
+                text = file.formattedSize,
+                kind = CouiTextKind.ItemSummary,
+                color = CouiTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+        },
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (selectable) Checkbox(checked = checked)
+            FileThumbnail(file = file, size = 28.dp)
+            Text(
+                text = file.name,
+                kind = CouiTextKind.ItemTitle,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }

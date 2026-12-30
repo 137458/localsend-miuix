@@ -42,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -94,6 +95,10 @@ internal fun FileThumbnailContent(
     stateKey: Any?,
     modifier: Modifier = Modifier,
     size: Dp = 42.dp,
+    accent: Color = MiuixTheme.colorScheme.primary,
+    thumbnailIcon: @Composable (ImageVector, String?, Color, Modifier) -> Unit = { icon, description, tint, iconModifier ->
+        Icon(imageVector = icon, contentDescription = description, tint = tint, modifier = iconModifier)
+    },
 ) {
     val context = LocalContext.current
     val isImageOrVideoOrApk =
@@ -122,7 +127,7 @@ internal fun FileThumbnailContent(
             modifier
                 .size(size)
                 .clip(RoundedCornerShape(DialogTokens.ChipCorner))
-                .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.10f)),
+                .background(accent.copy(alpha = 0.10f)),
         contentAlignment = Alignment.Center,
     ) {
         if (thumbnailBitmap != null) {
@@ -146,22 +151,17 @@ internal fun FileThumbnailContent(
                     contentAlignment = Alignment.Center,
                 ) {
                     // 播放角标恒定压在 55% 黑色蒙层上，白色是与主题无关的对比色，属蒙层特效而非主题色
-                    Icon(
-                        imageVector = AppIcons.Play,
-                        contentDescription = stringResource(R.string.preview_video_tag),
-                        tint = Color.White,
-                        modifier = Modifier.size(14.dp),
+                    thumbnailIcon(
+                        AppIcons.Play,
+                        stringResource(R.string.preview_video_tag),
+                        Color.White,
+                        Modifier.size(14.dp),
                     )
                 }
             }
         } else {
             val icon = if (isTextMessage) AppIcons.Text else AppIcons.getFileIcon(mimeType, name)
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MiuixTheme.colorScheme.primary,
-                modifier = Modifier.size(size * 0.55f),
-            )
+            thumbnailIcon(icon, null, accent, Modifier.size(size * 0.55f))
         }
     }
 }

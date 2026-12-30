@@ -1,19 +1,11 @@
 package org.localsend.miuix.ui.coui.dialog
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import com.itos.coui.dialog.CouiDialogAction
 import com.itos.coui.dialog.CouiDialogActionStyle
-import com.itos.coui.dialog.CouiDialogDefaults
-import com.itos.coui.dialog.Dialog
 import com.itos.coui.text.CouiTextKind
 import com.itos.coui.text.Text
 import com.itos.coui.theme.CouiTheme
@@ -37,7 +29,8 @@ internal fun CouiCertFingerprintDialog(
 ) {
     val scheme = CouiTheme.colorScheme
 
-    Dialog(
+    CouiContentDialog(
+        show = show,
         onDismissRequest = onDismissRequest,
         confirmAction =
             CouiDialogAction(
@@ -59,30 +52,19 @@ internal fun CouiCertFingerprintDialog(
                 text = stringResource(R.string.btn_close),
                 onClick = onDismissRequest,
             ),
-        placement = rememberCouiDialogPlacement(),
-        material = rememberCouiDialogMaterial(),
-        visible = show,
     ) {
-        Column(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = CouiDialogDefaults.contentPadding),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
+        Text(
+            text = stringResource(R.string.dialog_cert_label),
+            kind = CouiTextKind.ItemSummary,
+            color = scheme.onSurfaceVariant,
+        )
+        SelectionContainer {
             Text(
-                text = stringResource(R.string.dialog_cert_label),
-                kind = CouiTextKind.ItemSummary,
-                color = scheme.onSurfaceVariant,
+                text = fingerprint.ifEmpty { stringResource(R.string.dialog_cert_empty) },
+                kind = CouiTextKind.ItemValue,
+                color = scheme.accent,
+                textAlign = TextAlign.Start,
             )
-            SelectionContainer {
-                Text(
-                    text = fingerprint.ifEmpty { stringResource(R.string.dialog_cert_empty) },
-                    kind = CouiTextKind.ItemValue,
-                    color = scheme.accent,
-                    textAlign = TextAlign.Start,
-                )
-            }
         }
     }
 }
