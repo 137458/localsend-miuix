@@ -19,7 +19,7 @@
 ./gradlew :app:lintDebug
 ```
 
-`app/build.gradle.kts` 中 `ktlint.ignoreFailures = false`，格式违规直接导致构建失败，不做人工豁免。发版时额外执行 `./gradlew assembleRelease`，仅上传经过 R8 混淆与资源压缩的 Release APK。
+`app/build.gradle.kts` 中 `ktlint.ignoreFailures = false`，格式违规直接导致构建失败，不做人工豁免。发版时额外执行 `./gradlew assembleRelease`，仅上传使用正式密钥签名、经过 R8 混淆与资源压缩的 Release APK。
 
 ## 架构分工
 
@@ -55,7 +55,7 @@
 
 ## 通知
 
-- 通知渠道属性创建后不可修改。变更音效、震动或重要性时需更换渠道 ID，并在创建后删除旧 ID：`localsend_receive_request_v2` 对应的旧渠道 `localsend_receive_request` 在每次启动时删除。
+- 通知渠道属性创建后不可修改。变更音效、震动、重要性或锁屏可见性时需更换渠道 ID，并在创建后删除旧 ID。当前接收请求使用 `localsend_receive_request_v3`，接收、发送与实时进度分别使用 `localsend_receive_v2`、`localsend_send_v2` 与 `localsend_live_channel_v2`；启动时清理对应的旧渠道。传输详情默认使用 `VISIBILITY_PRIVATE`，锁屏不公开文件名与文本内容。
 - 悬浮横幅由渠道重要性决定。接收请求固定使用 `CHANNEL_RECEIVE_REQUEST`（`IMPORTANCE_HIGH`），进度类通知使用低优先级渠道保持静默。`setPriority` 对渠道通知无运行时效果。
 - 实时通知与提升型常驻通知统一走 `notification/LiveUpdatesCompat.kt` 的 `SDK_INT` 分派：Android 16 及以上使用原生 `Notification.ProgressStyle`，低版本使用 `NotificationCompat`。调用点直接复用该入口，不自行分支。
 - `AndroidManifest.xml` 保留 `POST_PROMOTED_NOTIFICATIONS`，系统实时通知授权页依赖该声明。API 36.0 经通知 extras 写入 `android.requestPromotedOngoing`，API 36.1 及以上调用 `setRequestPromotedOngoing(true)`。

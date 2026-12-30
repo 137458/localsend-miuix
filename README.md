@@ -86,6 +86,8 @@ LocalSend 协议的 Android 原生客户端，兼容官方及第三方 LocalSend
 ./gradlew :app:lintDebug       # 执行 Android Lint
 ```
 
+Release 包仅在完整配置 `LOCALSEND_RELEASE_STORE_FILE`、`LOCALSEND_RELEASE_STORE_PASSWORD`、`LOCALSEND_RELEASE_KEY_ALIAS` 与 `LOCALSEND_RELEASE_KEY_PASSWORD` 四个环境变量时签名。四项均未配置时生成未签名 APK，部分配置时构建失败，不会使用 Android 调试证书。发布或覆盖升级必须使用与既有版本相同的正式签名密钥。
+
 目录结构：
 
 | 路径 | 职责 |
@@ -104,4 +106,4 @@ LocalSend 协议的 Android 原生客户端，兼容官方及第三方 LocalSend
 | `app/src/main/java/org/localsend/miuix/updates/` | GitHub Releases 下载状态机、安装包摘要与完整性校验 |
 | `app/src/main/java/org/localsend/miuix/util/` | 接收策略、多语言、网络过滤、保存路径、SHA-256 与缩略图工具 |
 | `app/src/main/java/org/localsend/miuix/webshare/` | 网页快传多语言文案 |
-| `app/src/test/java/org/localsend/miuix/` | 56 个单元测试文件，覆盖协议一致性、校验、队列结算、速率、皮肤与权限策略 |
+| `app/src/test/java/org/localsend/miuix/` | 单元测试与回归测试，覆盖协议一致性、校验、队列结算、速率、皮肤与权限策略 |
