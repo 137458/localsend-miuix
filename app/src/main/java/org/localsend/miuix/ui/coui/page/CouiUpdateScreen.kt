@@ -4,10 +4,7 @@
 package org.localsend.miuix.ui.coui.page
 
 import android.widget.Toast
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,7 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -34,23 +30,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.itos.coui.button.Button
+import com.itos.coui.button.CouiButtonStyle
 import com.itos.coui.dialog.LoadingDialog
-import com.itos.coui.effect.couiButtonFeedback
+import com.itos.coui.icon.Icon
 import com.itos.coui.layout.CouiPageDefaults
 import com.itos.coui.layout.Divider
+import com.itos.coui.layout.Footer
 import com.itos.coui.layout.Group
 import com.itos.coui.layout.Scaffold
 import com.itos.coui.scroll.rememberCouiOverscrollEffect
-import com.itos.coui.shape.CouiCapsuleShape
 import com.itos.coui.text.CouiTextKind
 import com.itos.coui.text.Text
 import com.itos.coui.theme.CouiTheme
@@ -63,17 +61,16 @@ import org.localsend.miuix.manager.LocalSendManager
 import org.localsend.miuix.manager.UpdateCheckResult
 import org.localsend.miuix.manager.UpdateManager
 import org.localsend.miuix.ui.component.AppIcons
-import org.localsend.miuix.ui.component.MarkdownText
 import org.localsend.miuix.ui.component.updateBrowserUrl
 import org.localsend.miuix.ui.component.updateProgressDetail
 import org.localsend.miuix.ui.component.updateProgressFraction
 import org.localsend.miuix.ui.coui.component.CouiArrowRow
+import org.localsend.miuix.ui.coui.component.CouiProgressBar
 import org.localsend.miuix.ui.coui.component.CouiScreenLargeTopAppBar
 import org.localsend.miuix.ui.coui.component.CouiSwitchRow
 import org.localsend.miuix.ui.coui.component.CouiTopBarIconAction
+import org.localsend.miuix.ui.coui.component.MarkdownText
 import org.localsend.miuix.ui.coui.component.couiClick
-import org.localsend.miuix.ui.coui.component.couiSpotlight
-import org.localsend.miuix.ui.coui.dialog.CouiDialogProgressBar
 import org.localsend.miuix.ui.coui.dialog.CouiUpdateDialogHost
 import org.localsend.miuix.ui.coui.dialog.rememberCouiDialogMaterial
 import org.localsend.miuix.ui.coui.theme.couiDangerColor
@@ -246,6 +243,9 @@ fun CouiUpdateScreen(
                                 )
                             }
                         }
+                        (downloadState as? UpdateDownloadState.Failed)?.let { failure ->
+                            Footer(text = failure.message, color = couiDangerColor())
+                        }
                     }
                 }
 
@@ -343,13 +343,14 @@ private fun CouiUpdateHero(
             modifier =
                 Modifier
                     .size(88.dp)
-                    .clip(RoundedCornerShape(24.dp))
+                    .clip(CouiPageDefaults.shape)
                     .background(scheme.container),
             contentAlignment = Alignment.Center,
         ) {
-            Image(
+            Icon(
                 painter = painterResource(id = R.drawable.ic_localsend_logo),
-                contentDescription = "LocalSend",
+                contentDescription = null,
+                tint = Color.Unspecified,
                 modifier = Modifier.size(52.dp),
             )
         }
@@ -377,52 +378,37 @@ private fun CouiUpdateHero(
     }
 }
 
-/**
- * 下载进度与失败原因：与 HyperOS 版信息一致，进度条使用 coUI 风格胶囊进度条。
- */
 @Composable
 private fun CouiDownloadStatus(state: UpdateDownloadState) {
+    if (state !is UpdateDownloadState.Downloading) return
     val scheme = CouiTheme.colorScheme
-    when (state) {
-        is UpdateDownloadState.Downloading -> {
-            Spacer(modifier = Modifier.height(12.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = stringResource(R.string.update_downloading_hint),
-                    kind = CouiTextKind.GroupFooter,
-                    color = scheme.accent,
-                )
-                Text(
-                    text = "${round(updateProgressFraction(state) * 100).toInt()}%",
-                    kind = CouiTextKind.GroupFooter,
-                    color = scheme.onSurfaceVariant,
-                )
-            }
-            Spacer(modifier = Modifier.height(6.dp))
-            CouiDialogProgressBar(
-                progress = updateProgressFraction(state),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = updateProgressDetail(state),
-                kind = CouiTextKind.GroupFooter,
-                color = scheme.onSurfaceVariant,
-            )
-        }
-        is UpdateDownloadState.Failed -> {
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = state.message,
-                kind = CouiTextKind.GroupFooter,
-                color = couiDangerColor(),
-            )
-        }
-        else -> Unit
+    Spacer(modifier = Modifier.height(12.dp))
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = stringResource(R.string.update_downloading_hint),
+            kind = CouiTextKind.GroupFooter,
+            color = scheme.accent,
+        )
+        Text(
+            text = "${round(updateProgressFraction(state) * 100).toInt()}%",
+            kind = CouiTextKind.GroupFooter,
+            color = scheme.onSurfaceVariant,
+        )
     }
+    Spacer(modifier = Modifier.height(6.dp))
+    CouiProgressBar(
+        progress = updateProgressFraction(state),
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Spacer(modifier = Modifier.height(6.dp))
+    Text(
+        text = updateProgressDetail(state),
+        kind = CouiTextKind.GroupFooter,
+        color = scheme.onSurfaceVariant,
+    )
 }
 
 /**
@@ -484,39 +470,17 @@ private fun CouiDownloadActions(
     }
 }
 
-/**
- * 全宽胶囊按钮，主次操作用 accent 与 container 两种底色区分。
- */
 @Composable
 private fun CouiActionButton(
     text: String,
     primary: Boolean = true,
     onClick: () -> Unit,
 ) {
-    val scheme = CouiTheme.colorScheme
-    val interactionSource = remember { MutableInteractionSource() }
-    Box(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .clip(CouiCapsuleShape)
-                .couiSpotlight()
-                .background(if (primary) scheme.accent else scheme.container)
-                .couiButtonFeedback(CouiTheme.isDark, interactionSource)
-                .clickable(
-                    interactionSource = interactionSource,
-                    indication = null,
-                    enabled = true,
-                    role = Role.Button,
-                    onClick = couiClick(onClick),
-                ),
-        contentAlignment = Alignment.Center,
+    Button(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        style = if (primary) CouiButtonStyle.Primary else CouiButtonStyle.Secondary,
+        onClick = couiClick(onClick),
     ) {
-        Text(
-            text = text,
-            kind = CouiTextKind.ItemTitle,
-            color = if (primary) scheme.onAccent else scheme.onSurface,
-        )
+        Text(text = text, kind = CouiTextKind.Button)
     }
 }

@@ -21,6 +21,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -41,7 +42,38 @@ fun MarkdownText(
     modifier: Modifier = Modifier,
     baseFontSize: Int = 13,
 ) {
+    MarkdownContent(
+        markdown = markdown,
+        modifier = modifier,
+        baseFontSize = baseFontSize,
+        accent = MiuixTheme.colorScheme.primary,
+        divider = MiuixTheme.colorScheme.dividerLine,
+        bodyStyle = MiuixTheme.textStyles.body2.copy(color = MiuixTheme.colorScheme.onSurface),
+        headingStyle = { level ->
+            when (level) {
+                1 -> MiuixTheme.textStyles.title3
+                2 -> MiuixTheme.textStyles.title4
+                else -> MiuixTheme.textStyles.body1
+            }
+        },
+    ) { text, style ->
+        Text(text = text, style = style, color = style.color)
+    }
+}
+
+@Composable
+internal fun MarkdownContent(
+    markdown: String,
+    modifier: Modifier,
+    baseFontSize: Int,
+    accent: Color,
+    divider: Color,
+    bodyStyle: TextStyle,
+    headingStyle: @Composable (Int) -> TextStyle,
+    renderText: @Composable (AnnotatedString, TextStyle) -> Unit,
+) {
     val blocks = remember(markdown) { parseMarkdownBlocks(markdown) }
+    val body = bodyStyle.copy(fontSize = baseFontSize.sp, lineHeight = (baseFontSize + 6).sp)
 
     Column(
         modifier = modifier,
@@ -51,27 +83,18 @@ fun MarkdownText(
             when (block) {
                 is MarkdownBlock.Heading -> {
                     Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = buildAnnotatedContent(block.text, MiuixTheme.colorScheme.primary),
-                        style =
-                            when (block.level) {
-                                1 ->
-                                    MiuixTheme.textStyles.title3.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = (baseFontSize + 4).sp,
-                                    )
-                                2 ->
-                                    MiuixTheme.textStyles.title4.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = (baseFontSize + 2).sp,
-                                    )
-                                else ->
-                                    MiuixTheme.textStyles.body1.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = (baseFontSize + 1).sp,
-                                    )
-                            },
-                        color = MiuixTheme.colorScheme.primary,
+                    renderText(
+                        buildAnnotatedContent(block.text, accent),
+                        headingStyle(block.level).copy(
+                            color = accent,
+                            fontWeight = FontWeight.Bold,
+                            fontSize =
+                                when (block.level) {
+                                    1 -> (baseFontSize + 4).sp
+                                    2 -> (baseFontSize + 2).sp
+                                    else -> (baseFontSize + 1).sp
+                                },
+                        ),
                     )
                 }
 
@@ -89,17 +112,9 @@ fun MarkdownText(
                                     .padding(top = 6.dp, end = 8.dp)
                                     .size(4.dp)
                                     .clip(CircleShape)
-                                    .background(MiuixTheme.colorScheme.primary),
+                                    .background(accent),
                         )
-                        Text(
-                            text = buildAnnotatedContent(block.text, MiuixTheme.colorScheme.primary),
-                            style =
-                                MiuixTheme.textStyles.body2.copy(
-                                    fontSize = baseFontSize.sp,
-                                    lineHeight = (baseFontSize + 6).sp,
-                                ),
-                            color = MiuixTheme.colorScheme.onSurface,
-                        )
+                        renderText(buildAnnotatedContent(block.text, accent), body)
                     }
                 }
 
@@ -111,38 +126,16 @@ fun MarkdownText(
                                 .padding(vertical = 1.dp),
                         verticalAlignment = Alignment.Top,
                     ) {
-                        Text(
-                            text = "${block.number}. ",
-                            style =
-                                MiuixTheme.textStyles.body2.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = baseFontSize.sp,
-                                    lineHeight = (baseFontSize + 6).sp,
-                                ),
-                            color = MiuixTheme.colorScheme.primary,
+                        renderText(
+                            AnnotatedString("${block.number}. "),
+                            body.copy(color = accent, fontWeight = FontWeight.Bold),
                         )
-                        Text(
-                            text = buildAnnotatedContent(block.text, MiuixTheme.colorScheme.primary),
-                            style =
-                                MiuixTheme.textStyles.body2.copy(
-                                    fontSize = baseFontSize.sp,
-                                    lineHeight = (baseFontSize + 6).sp,
-                                ),
-                            color = MiuixTheme.colorScheme.onSurface,
-                        )
+                        renderText(buildAnnotatedContent(block.text, accent), body)
                     }
                 }
 
                 is MarkdownBlock.Paragraph -> {
-                    Text(
-                        text = buildAnnotatedContent(block.text, MiuixTheme.colorScheme.primary),
-                        style =
-                            MiuixTheme.textStyles.body2.copy(
-                                fontSize = baseFontSize.sp,
-                                lineHeight = (baseFontSize + 6).sp,
-                            ),
-                        color = MiuixTheme.colorScheme.onSurface,
-                    )
+                    renderText(buildAnnotatedContent(block.text, accent), body)
                 }
 
                 is MarkdownBlock.Divider -> {
@@ -152,7 +145,7 @@ fun MarkdownText(
                                 .fillMaxWidth()
                                 .padding(vertical = 4.dp)
                                 .height(0.5.dp)
-                                .background(MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.2f)),
+                                .background(divider.copy(alpha = 0.2f)),
                     )
                 }
             }
