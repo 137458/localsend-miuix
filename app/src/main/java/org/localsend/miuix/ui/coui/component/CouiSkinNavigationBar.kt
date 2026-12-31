@@ -1,6 +1,7 @@
 package org.localsend.miuix.ui.coui.component
 
 import android.os.Build
+import androidx.annotation.ChecksSdkIntAtLeast
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -52,10 +53,15 @@ import com.itos.coui.theme.CouiTheme
 /** 库浮动底栏的系统门槛：材质依赖 Android 14（API 34）新增的 Mesh 绘制 API。 */
 private const val COUI_FLOATING_NAV_BAR_MIN_SDK = 34
 
+internal fun shouldUseCouiFloatingNavigationBar(sdkInt: Int): Boolean = sdkInt >= COUI_FLOATING_NAV_BAR_MIN_SDK
+
+@ChecksSdkIntAtLeast(api = COUI_FLOATING_NAV_BAR_MIN_SDK)
+private fun isCouiFloatingNavigationBarSupported(): Boolean = shouldUseCouiFloatingNavigationBar(Build.VERSION.SDK_INT)
+
 /** 每个玻璃节点独立持有渲染器。只有带附件槽的悬浮底栏需要多主体渲染。 */
 @Composable
 internal fun rememberCouiFloatingRendererOrNull(standalone: Boolean = true): CouiFloatingRenderer? {
-    if (Build.VERSION.SDK_INT < COUI_FLOATING_NAV_BAR_MIN_SDK) return null
+    if (!isCouiFloatingNavigationBarSupported()) return null
     return remember(standalone) {
         runCatching {
             if (standalone) CouiFloatingRenderer.standalone() else CouiFloatingRenderer()
@@ -77,7 +83,7 @@ internal fun CouiSkinNavigationBar(
     modifier: Modifier = Modifier,
 ) {
     val renderer = rememberCouiFloatingRendererOrNull(standalone = false)
-    if (Build.VERSION.SDK_INT >= COUI_FLOATING_NAV_BAR_MIN_SDK && renderer != null) {
+    if (isCouiFloatingNavigationBarSupported() && renderer != null) {
         CouiLibraryNavigationBar(
             items = items,
             pagerState = pagerState,
@@ -203,7 +209,7 @@ internal fun CouiDockedNavigationBar(
     val unselectedColor = scheme.onSurfaceVariant
     val renderer = rememberCouiFloatingRendererOrNull()
     val surface =
-        if (Build.VERSION.SDK_INT >= COUI_FLOATING_NAV_BAR_MIN_SDK && renderer != null) {
+        if (isCouiFloatingNavigationBarSupported() && renderer != null) {
             Modifier.couiGlassPanel(renderer = renderer, shape = CouiShape(0.dp))
         } else {
             Modifier.background(scheme.surface)

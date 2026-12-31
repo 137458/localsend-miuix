@@ -1,6 +1,7 @@
 package org.localsend.miuix.ui.coui.component
 
 import android.os.Build
+import androidx.annotation.ChecksSdkIntAtLeast
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -57,6 +58,11 @@ import kotlin.math.roundToInt
 
 private const val COUI_TOP_BAR_BUTTON_MIN_SDK = 34
 private val CouiMinTouchTargetSize = 48.dp
+
+internal fun shouldUseCouiTopBarButtons(sdkInt: Int): Boolean = sdkInt >= COUI_TOP_BAR_BUTTON_MIN_SDK
+
+@ChecksSdkIntAtLeast(api = COUI_TOP_BAR_BUTTON_MIN_SDK)
+private fun isCouiTopBarButtonsSupported(): Boolean = shouldUseCouiTopBarButtons(Build.VERSION.SDK_INT)
 
 /**
  * 扩展最小交互命中尺寸至 48dp x 48dp 并居中放置子内容（对齐 coUI 内部 minimumInteractiveComponentSize）。
@@ -162,7 +168,7 @@ internal fun CouiTopBarActionGroup(
     modifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit,
 ) {
-    if (Build.VERSION.SDK_INT >= COUI_TOP_BAR_BUTTON_MIN_SDK) {
+    if (isCouiTopBarButtonsSupported()) {
         CouiLibraryTopBarActionGroup(modifier = modifier, content = content)
     } else {
         Row(
@@ -198,7 +204,7 @@ internal fun CouiTopBarIconAction(
     badgeCount: Int? = null,
 ) {
     val renderer = rememberCouiFloatingRendererOrNull()
-    if (Build.VERSION.SDK_INT >= COUI_TOP_BAR_BUTTON_MIN_SDK && renderer != null) {
+    if (isCouiTopBarButtonsSupported() && renderer != null) {
         TopAppBarButton(
             modifier = modifier,
             onClick = couiClick(onClick),

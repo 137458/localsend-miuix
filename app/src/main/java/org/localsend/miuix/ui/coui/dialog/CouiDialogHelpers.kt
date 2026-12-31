@@ -74,8 +74,10 @@ internal val LocalCouiWindowBackdropAvailable = staticCompositionLocalOf { false
  * 大屏居中、手机贴底：按 600dp 宽度阈值决定 coUI 弹窗停靠位置（与项目平板判定口径一致）。
  */
 @Composable
-internal fun rememberCouiDialogPlacement(): CouiDialogPlacement =
-    if (LocalConfiguration.current.screenWidthDp >= 600) {
+internal fun rememberCouiDialogPlacement() = couiDialogPlacementForWidth(LocalConfiguration.current.screenWidthDp)
+
+internal fun couiDialogPlacementForWidth(screenWidthDp: Int): CouiDialogPlacement =
+    if (screenWidthDp >= 600) {
         CouiDialogPlacement.Center
     } else {
         CouiDialogPlacement.Bottom

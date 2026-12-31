@@ -9,6 +9,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -83,6 +84,8 @@ import org.localsend.miuix.ui.coui.page.CouiUpdateScreen
 import org.localsend.miuix.ui.coui.theme.CouiSkinTheme
 import org.localsend.miuix.ui.navigation.AppRoute
 import org.localsend.miuix.ui.navigation.LocalTabGesturePosition
+import org.localsend.miuix.ui.navigation.mainTabBackTarget
+import org.localsend.miuix.ui.navigation.shouldPushUpdateRoute
 import org.localsend.miuix.ui.screen.HistoryScreen
 import org.localsend.miuix.ui.screen.HomeActions
 import org.localsend.miuix.ui.screen.HomeScreen
@@ -423,6 +426,11 @@ fun App(manager: LocalSendManager) {
         val appWindowContent: @Composable () -> Unit = {
             // 6. miuix-nav 根导航栈管理
             val backStack = rememberNavBackStack<AppRoute>(AppRoute.Main)
+            val navigateToUpdate = {
+                if (shouldPushUpdateRoute(backStack.lastOrNull())) {
+                    backStack.add(AppRoute.Update)
+                }
+            }
 
             // 外部意图（分享/查看文件）驱动的页面自动跳转
             LaunchedEffect(requestedTabIndex) {
@@ -443,6 +451,11 @@ fun App(manager: LocalSendManager) {
                 transition = NavTransitions.MiuixDefault,
             ) {
                 entry<AppRoute.Main> {
+                    val backTargetTab = mainTabBackTarget(pagerState.currentPage)
+                    BackHandler(enabled = backStack.size == 1 && backTargetTab != null) {
+                        backTargetTab?.let(selectTab)
+                    }
+
                     val couiNavItems =
                         remember(tabHome, tabHistory, tabSettings) {
                             listOf(
@@ -574,7 +587,7 @@ fun App(manager: LocalSendManager) {
                                             onOpenRenameDialog = { showRenameDialog = true },
                                             onOpenPortDialog = { showPortDialog = true },
                                             onPickDirectory = { directoryPickerLauncher.launch(null) },
-                                            onNavigateToUpdate = { backStack.add(AppRoute.Update) },
+                                            onNavigateToUpdate = navigateToUpdate,
                                             incomingTaskCount = incomingTaskCount,
                                             onOpenHome = {
                                                 dismissedIncomingSessionId = null
@@ -588,7 +601,7 @@ fun App(manager: LocalSendManager) {
                                             onOpenRenameDialog = { showRenameDialog = true },
                                             onOpenPortDialog = { showPortDialog = true },
                                             onPickDirectory = { directoryPickerLauncher.launch(null) },
-                                            onNavigateToUpdate = { backStack.add(AppRoute.Update) },
+                                            onNavigateToUpdate = navigateToUpdate,
                                         )
                                     }
                             }
